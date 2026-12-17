@@ -164,13 +164,13 @@ class AdDetector : AccessibilityService() {
  if(detectedDuration>0)lastDuration=detectedDuration
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
- val player=result.textBlocks.flatMap{it.lines}.firstOrNull{it.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
+ val player=result.textBlocks.flatMap{it.lines}.firstOrNull{line->val b=line.boundingBox; b!=null && b.top>=bitmap.height*0.16f && b.bottom<=bitmap.height*0.90f && line.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
  val playerNow=android.os.SystemClock.uptimeMillis()
  if(player!=null)playerLastSeen=playerNow
  if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
- val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/2)
- val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height())
+ val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width())
+ val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height()*2)
  val rect=android.graphics.Rect((b.left-padX).coerceAtLeast(0),(b.top-padY).coerceAtLeast(0),(b.right+padX).coerceAtMost(bitmap.width),(b.bottom+padY).coerceAtMost(bitmap.height))
  if(rect.width()>0 && rect.height()>0){playerRect=rect;showMask(rect)}
  }
@@ -183,7 +183,7 @@ class AdDetector : AccessibilityService() {
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
- val hit=if(t.contains("tastydrop")||normalized.contains("tastydrop")||t.contains("tastydr0p")) "tastydrop" else if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else AdDatabase.entries.filter{it.id!="harrydoter" && it.id!="playerok"}.map{it.id}.firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=if(t.contains("tastydrop")||normalized.contains("tastydrop")||t.contains("tastydr0p")) "tastydrop" else if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else null
  val action=hit?.let{AdDatabase.action(prefs,it)} ?: "ignore"
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && action=="seek"){
@@ -202,8 +202,8 @@ class AdDetector : AccessibilityService() {
  try {
  val nm=getSystemService(android.app.NotificationManager::class.java)
  if(Build.VERSION.SDK_INT>=26 && (Build.VERSION.SDK_INT<33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED)){
- nm.createNotificationChannel(android.app.NotificationChannel("ocr_hits","Обнаружение рекламы",android.app.NotificationManager.IMPORTANCE_HIGH))
- nm.notify(42,android.app.Notification.Builder(this@AdDetector,"ocr_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: реклама обнаружена").setContentText(hit).setAutoCancel(true).build())
+ nm.createNotificationChannel(android.app.NotificationChannel("ocr_hits_quiet","Обнаружение рекламы (без всплытия)",android.app.NotificationManager.IMPORTANCE_LOW))
+ nm.notify(42,android.app.Notification.Builder(this@AdDetector,"ocr_hits_quiet").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: реклама обнаружена").setContentText(hit).setAutoCancel(true).build())
  diag("ocr_notice","Отправлено")
  } else diag("ocr_notice","Нет разрешения")
  } catch(e:Exception){diag("ocr_notice",e.message ?: "Ошибка уведомления")}
@@ -212,7 +212,7 @@ class AdDetector : AccessibilityService() {
  }
  })
  }
- handler.postDelayed(this,350)
+ handler.postDelayed(this,250)
  }
  }
  override fun onServiceConnected(){audioPrefs.registerOnSharedPreferenceChangeListener(audioListener);diag("ocr_state","Служба подключена");handler.post(tick)}
