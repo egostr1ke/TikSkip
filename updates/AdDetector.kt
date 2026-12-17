@@ -14,7 +14,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 internal object AdDatabase {
  data class Entry(val id:String,val name:String,val methods:String,val defaultAction:String,val mask:Boolean=false)
- val entries=listOf(Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true),Entry("ggsel","GGsel","OCR","seek"),Entry("skinhouse","Skinhouse","OCR","seek"),Entry("dotagod","DotaGod","OCR","seek"))
+ val entries=listOf(Entry("tastydrop","Tasty Drop","OCR + звук (тест)","notify"),Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true),Entry("ggsel","GGsel","OCR","seek"),Entry("skinhouse","Skinhouse","OCR","seek"),Entry("dotagod","DotaGod","OCR","seek"))
  fun action(p:android.content.SharedPreferences,id:String):String {
  val e=entries.firstOrNull{it.id==id} ?: return "notify"
  val a=p.getString("ad_action_"+id,e.defaultAction) ?: e.defaultAction
@@ -63,7 +63,7 @@ class AdDetector : AccessibilityService() {
  val now=android.os.SystemClock.uptimeMillis()
  if(now-lastAdSeen>audioPrefs.getInt("guard_tenths",audioPrefs.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L) resetSeekGuard()
  lastAdSeen=now
- if(AdDatabase.action(audioPrefs,"harrydoter")!="seek" || blocked || System.currentTimeMillis()-lastSeek<=2000)return
+ if(AdDatabase.action(audioPrefs,audioPrefs.getString("audio_hit_id","harrydoter") ?: "harrydoter")!="seek" || blocked || System.currentTimeMillis()-lastSeek<=2000)return
  lastSeek=System.currentTimeMillis()
  audioLatencyStart=stamp
  seekForward()
@@ -143,7 +143,7 @@ class AdDetector : AccessibilityService() {
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
- val hit=if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else AdDatabase.entries.filter{it.id!="harrydoter" && it.id!="playerok"}.map{it.id}.firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=if(t.contains("tastydrop")||normalized.contains("tastydrop")||t.contains("tastydr0p")) "tastydrop" else if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else AdDatabase.entries.filter{it.id!="harrydoter" && it.id!="playerok"}.map{it.id}.firstOrNull{t.contains(it)||normalized.contains(it)}
  val action=hit?.let{AdDatabase.action(prefs,it)} ?: "ignore"
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && action=="seek"){
