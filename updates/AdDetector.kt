@@ -97,7 +97,9 @@ class AdDetector : AccessibilityService() {
  if(rect.width()>0 && rect.height()>0) showMask(rect)
  }
  }
- val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
+ val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter")||t.contains("кими")||normalized.contains("kimi"))
+ val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
  lastSeek=System.currentTimeMillis()
  seekForward()
