@@ -37,7 +37,8 @@ class MainActivity: Activity() {
  add(root,label("tikskip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
  val stats=card(); add(root,stats,28); add(stats,label("СТАТИСТИКА",12f,muted),0)
  count=label("0",64f,pink); add(stats,count,8); add(stats,label("Пропущено рекламных роликов",16f),0)
- add(stats,label("Больше времени на любимые видео",12f,muted),14); add(stats,label("Перемотки интеграций: "+prefs.getInt("seek_gestures",0),13f,pink),8)
+ add(stats,label("Больше времени на любимые видео",12f,muted),14); add(stats,label("Выполненные жесты: "+prefs.getInt("seek_gestures",0),13f,pink),8)
+ add(stats,label("Перемотки с оценкой позиции: "+prefs.getInt("seek_confirmed",0),13f,muted),4)
  val controls=card(); add(root,controls,16)
  val row=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
  val words=column().apply { gravity=Gravity.START }; words.addView(label("Автопропуск",18f)); status=label("",13f,muted); words.addView(status)
@@ -90,7 +91,7 @@ class MainActivity: Activity() {
  val secondsSlider=SeekBar(this).apply{max=29;progress=prefs.getInt("seek_seconds",5).coerceIn(1,30)-1;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
  secondsSlider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){secondsLabel.text="Шаг: "+(value+1)+" с";if(fromUser)prefs.edit().putInt("seek_seconds",value+1).apply()};override fun onStartTrackingTouch(bar:SeekBar?){};override fun onStopTrackingTouch(bar:SeekBar?) {}})
  add(root,secondsSlider,4)
- val fallbackLabel=label("Если длительность неизвестна, используется сохранённый шаг в процентах.",12f,muted);add(root,fallbackLabel,4)
+ val fallbackLabel=label("Если длительность неизвестна, перемотка в секундах пропускается.",12f,muted);add(root,fallbackLabel,4)
  fun renderSeekMode(seconds:Boolean){
  for(v in listOf(seekLabel,seekSlider))v.visibility=if(seconds)View.GONE else View.VISIBLE
  for(v in listOf(secondsLabel,secondsSlider,fallbackLabel))v.visibility=if(seconds)View.VISIBLE else View.GONE
@@ -212,6 +213,6 @@ class MainActivity: Activity() {
  }
  if(!nm.areNotificationsEnabled()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
  }
- private fun refreshDiagnostics(){ diagnostics.text=listOf("audio_probe" to "Внутренний звук", "audio_latency" to "Задержка аудиоскипа", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
+ private fun refreshDiagnostics(){ diagnostics.text=listOf("audio_probe" to "Внутренний звук", "audio_latency" to "От совпадения до принятия команды", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
  override fun onResume(){ super.onResume(); refreshDiagnostics(); count.text=prefs.getInt("count",0).toString(); render(false) }
 }
