@@ -17,8 +17,8 @@ class AudioProbe: Service(){
  if(consent==null){stopSelf();return START_NOT_STICKY}
  try{
  val nm=getSystemService(NotificationManager::class.java)
- nm.createNotificationChannel(NotificationChannel("audio_probe","Тест звука",NotificationManager.IMPORTANCE_LOW))
- startForeground(81,Notification.Builder(this,"audio_probe").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: тест внутреннего звука").setContentText("Локальное сравнение аудио, без записи файлов").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+ nm.createNotificationChannel(NotificationChannel("audio_probe","Аудиораспознавание",NotificationManager.IMPORTANCE_LOW))
+ startForeground(81,Notification.Builder(this,"audio_probe").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: аудиораспознавание включено").setContentText("Локальное сравнение аудио, без записи файлов").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
  val p=getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK,consent)
  projection=p
  p.registerCallback(object:MediaProjection.Callback(){override fun onStop(){stopSelf()}},Handler(Looper.getMainLooper()))
@@ -28,12 +28,13 @@ class AudioProbe: Service(){
  val r=AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(maxOf(size,32000)).setAudioPlaybackCaptureConfig(cfg).build()
  recorder=r;r.startRecording();running=true
  Thread{
- val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;var current=0.0;val b=ShortArray(1600);var peak=0;var frames=0;val end=SystemClock.elapsedRealtime()+30000
- while(running && SystemClock.elapsedRealtime()<end){
+ val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;var current=0.0;val b=ShortArray(1600);var peak=0;var frames=0;
+ while(running){
  val n=r.read(b,0,b.size)
  if(n<=0){report("Ошибка чтения: "+n);break}
  for(j in 0 until n)peak=maxOf(peak,kotlin.math.abs(b[j].toInt()))
  frames++
+ if(getSharedPreferences("skip",MODE_PRIVATE).getString("ocr_state","")!="TikTok активен"){matcher.reset();continue}
  if(n==b.size){
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val fast=prefs.getBoolean("audio_fast",false)
@@ -52,7 +53,7 @@ class AudioProbe: Service(){
  }
  if(frames%10==0)report("Кадров: "+frames+"; пик: "+peak+"; сейчас: "+(current*100).toInt()+"%; максимум: "+(best*100).toInt()+"%")
  }
- if(frames>0)report("Тест завершён. Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
+ if(frames>0)report("Аудиораспознавание остановлено. Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
  stopSelf()
  }.start()
  }catch(e:Exception){report("Ошибка: "+e.message);stopSelf()}
@@ -71,6 +72,7 @@ private class HarryMatcher {
  private val edges=intArrayOf(8,16,25,40,63,100,160,250,400)
  private val window=DoubleArray(1600){0.5-0.5*kotlin.math.cos(2*Math.PI*it/1599)}
  private val coeff=DoubleArray(400){2*kotlin.math.cos(2*Math.PI*it/1600)}
+ fun reset(){history.clear()}
  fun accept(b:ShortArray,frames:Int):Double {
  val x=DoubleArray(1600){b[it]*window[it]}
  if(x.sumOf{it*it}<1000000){history.clear();return 0.0}
