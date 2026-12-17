@@ -33,6 +33,7 @@ jobs:
           from pathlib import Path
           p=Path('project/app/src/main/AndroidManifest.xml')
           s=p.read_text()
+          s=s.replace('<application ', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><application ', 1)
           s=s.replace('</application>', '<service android:name="com.tikskip.AdDetector" android:label="TikSkip OCR" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml/ocr_service"/></service></application>')
           p.write_text(s)
           p=Path('project/app/build.gradle')
