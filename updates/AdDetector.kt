@@ -42,6 +42,12 @@ class AdDetector : AccessibilityService() {
  val p=getSharedPreferences("skip",MODE_PRIVATE)
  p.edit().putInt("detected",p.getInt("detected",0)+1).apply()
  Toast.makeText(this@AdDetector,"TikSkip: "+hit,Toast.LENGTH_SHORT).show()
+ val nm=getSystemService(android.app.NotificationManager::class.java)
+ if(Build.VERSION.SDK_INT>=26){
+ nm.createNotificationChannel(android.app.NotificationChannel("ocr_hits","Обнаружение рекламы",android.app.NotificationManager.IMPORTANCE_HIGH))
+ val n=android.app.Notification.Builder(this@AdDetector,"ocr_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: реклама обнаружена").setContentText(hit).setAutoCancel(true).build()
+ if(Build.VERSION.SDK_INT<33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED) nm.notify(42,n)
+ }
  }
  }.addOnFailureListener{diag("ocr_error",it.message ?: "OCR error")}.addOnCompleteListener{bitmap.recycle();busy=false}
  }
