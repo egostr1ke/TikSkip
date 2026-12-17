@@ -34,7 +34,7 @@ class MainActivity: Activity() {
  window.statusBarColor=Color.rgb(8,8,11); window.navigationBarColor=window.statusBarColor
  val scroll=ScrollView(this).apply { setBackgroundColor(Color.rgb(8,8,11)); clipToPadding=false; fitsSystemWindows=true }
  val root=column().apply { setPadding(dp(24),dp(40),dp(24),dp(32)) }; scroll.addView(root)
- add(root,label("tikskip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
+ add(root,label("TikSkip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
  val stats=card(); add(root,stats,28); add(stats,label("СТАТИСТИКА",12f,muted),0)
  count=label("0",64f,pink); add(stats,count,8); add(stats,label("Пропущено рекламных роликов",16f),0)
  add(stats,label("Больше времени на любимые видео",12f,muted),14); add(stats,label("Перемотки интеграций: "+prefs.getInt("seek_gestures",0),13f,pink),8)
