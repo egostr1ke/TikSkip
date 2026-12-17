@@ -20,20 +20,21 @@ class MainActivity: Activity() {
  private lateinit var status: TextView
  private lateinit var thumb: View
  private lateinit var track: FrameLayout
- private val pink=Color.rgb(245,155,205)
+ private val pink=Color.rgb(255,172,213)
+ private val comfortaa by lazy { try { Typeface.createFromAsset(assets,"Comfortaa.ttf") } catch(e:Exception){ Typeface.create("sans-serif",Typeface.NORMAL) } }
  private val muted=Color.rgb(178,165,184)
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
  private fun bg(c:Int,r:Int=24)=GradientDrawable().apply { setColor(c); cornerRadius=dp(r).toFloat() }
- private fun label(s:String,size:Float,c:Int=Color.WHITE)=TextView(this).apply { text=s; textSize=size; setTextColor(c); gravity=Gravity.CENTER; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL) }
+ private fun label(s:String,size:Float,c:Int=Color.WHITE)=TextView(this).apply { text=s; textSize=size; setTextColor(c); gravity=Gravity.CENTER; typeface=comfortaa }
  private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL }
  private fun add(parent:LinearLayout,v:View,margin:Int=12){ parent.addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(margin) }) }
- private fun card()=column().apply { background=bg(Color.rgb(31,26,38)); setPadding(dp(20),dp(20),dp(20),dp(20)) }
+ private fun card()=column().apply { background=bg(Color.rgb(25,20,28)); setPadding(dp(20),dp(20),dp(20),dp(20)) }
  override fun onCreate(savedInstanceState:Bundle?) {
  super.onCreate(savedInstanceState)
- window.statusBarColor=Color.rgb(16,14,21); window.navigationBarColor=window.statusBarColor
- val scroll=ScrollView(this).apply { setBackgroundColor(Color.rgb(16,14,21)); clipToPadding=false; fitsSystemWindows=true }
+ window.statusBarColor=Color.rgb(8,8,11); window.navigationBarColor=window.statusBarColor
+ val scroll=ScrollView(this).apply { setBackgroundColor(Color.rgb(8,8,11)); clipToPadding=false; fitsSystemWindows=true }
  val root=column().apply { setPadding(dp(24),dp(40),dp(24),dp(32)) }; scroll.addView(root)
- add(root,label("TikSkip",36f,pink),0); add(root,label("Less ads. More vibes.",15f,muted),4)
+ add(root,label("tikskip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
  val stats=card(); add(root,stats,28); add(stats,label("СТАТИСТИКА",12f,muted),0)
  count=label("0",64f,pink); add(stats,count,8); add(stats,label("Пропущено рекламы",16f),0)
  add(stats,label("Больше времени на любимые видео",12f,muted),14)
@@ -48,7 +49,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Тест распознавания интеграций"; setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.6 test",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • Kawaii Minimal",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
