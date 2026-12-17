@@ -49,7 +49,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.6 EXP • Database",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.7 EXP • Database",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -133,6 +133,12 @@ class MainActivity: Activity() {
  group.setOnCheckedChangeListener{_,id->ids[id]?.let{prefs.edit().putString("ad_action_"+entry.id,it).remove("audio_hit_elapsed").apply()}}
  add(c,group,8)
  if(entry.id=="playerok"){
+ val sensitivity=label("Визуальный порог: "+prefs.getInt("visual_threshold",68)+"%",13f,muted);add(c,sensitivity,8)
+ val visualSlider=SeekBar(this).apply{max=35;progress=prefs.getInt("visual_threshold",68).coerceIn(55,90)-55;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
+ visualSlider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){sensitivity.text="Визуальный порог: "+(value+55)+"%";if(fromUser)prefs.edit().putInt("visual_threshold",value+55).apply()};override fun onStartTrackingTouch(bar:SeekBar?){};override fun onStopTrackingTouch(bar:SeekBar?) {}});add(c,visualSlider,4)
+ val source=label("Последний источник: "+prefs.getString("player_source","Нет")+" • "+prefs.getString("player_visual","—"),12f,muted);add(c,source,4)
+ source.setOnClickListener{source.text="Последний источник: "+prefs.getString("player_source","Нет")+" • "+prefs.getString("player_visual","—")}
+ 
  val duration=label("Удержание маски: "+prefs.getInt("mask_seconds",3)+" с",13f,muted);add(c,duration,8)
  val slider=SeekBar(this).apply{max=9;progress=prefs.getInt("mask_seconds",3).coerceIn(1,10)-1;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
  slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){duration.text="Удержание маски: "+(value+1)+" с";if(fromUser)prefs.edit().putInt("mask_seconds",value+1).apply()};override fun onStartTrackingTouch(bar:SeekBar?){};override fun onStopTrackingTouch(bar:SeekBar?) {}});add(c,slider,4)
@@ -145,6 +151,7 @@ class MainActivity: Activity() {
  val changelog=column()
  add(changelog,label("История обновлений",24f,pink),12)
  for((version,notes) in listOf(
+ "v0.2.7 EXP" to "Раздельные пороги поиска и удержания Playerok, быстрый визуальный запуск маски, настройка чувствительности.",
  "v0.2.6 EXP" to "Пять визуальных шаблонов Playerok из реальной записи. Поиск без надписи. Экспериментальная оценка границ баннера.",
  "v0.2.5 EXP" to "Уменьшена маска Playerok. Удержание между анимациями. Добавлена история обновлений.",
  "v0.2.4 EXP" to "Шаг в секундах с запасным процентным режимом. Журнал событий. Постоянная подпись APK. Тихие OCR-уведомления.",
