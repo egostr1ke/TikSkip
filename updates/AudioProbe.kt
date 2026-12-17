@@ -77,13 +77,13 @@ private class HarryMatcher {
  }
  val order=(0..7).sortedByDescending{energy[it]}
  history.addLast(""+('A'+order[0])+('A'+order[1]))
- if(history.size>15)history.removeFirst()
- if(history.size<15)return 0.0
+ if(history.size>10)history.removeFirst()
+ if(history.size<10)return 0.0
  val h=history.toList();var best=0.0
- for(ref in refs)for(start in 0..(ref.length/2-15)){
+ for(ref in refs)for(start in 0..(ref.length/2-10)){
  var score=0.0
- for(j in 0 until 15){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
- best=maxOf(best,score/15)
+ for(j in 0 until 10){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
+ best=maxOf(best,score/10)
  }
  return best
  }
