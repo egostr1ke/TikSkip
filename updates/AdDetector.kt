@@ -32,11 +32,13 @@ class AdDetector : AccessibilityService() {
  val bitmap=try { Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)?.copy(Bitmap.Config.ARGB_8888,false) } finally { buffer.close() }
  if(bitmap==null){busy=false;return}
  recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
- diag("ocr_text",result.text.take(500));diag("ocr_error","Нет")
+ diag("ocr_error","Нет")
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
- val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)}
+ val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
+ val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  if(active && hit!=null && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
+ diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
  val p=getSharedPreferences("skip",MODE_PRIVATE)
  p.edit().putInt("detected",p.getInt("detected",0)+1).apply()
  Toast.makeText(this@AdDetector,"TikSkip: "+hit,Toast.LENGTH_SHORT).show()
@@ -56,6 +58,6 @@ class AdDetector : AccessibilityService() {
  active=pkg in listOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  }
  }
- override fun onInterrupt(){active=false}
+ override fun onInterrupt(){active=false;diag("ocr_state","Служба остановлена")}
  override fun onDestroy(){handler.removeCallbacks(tick);recognizer.close();super.onDestroy()}
 }
