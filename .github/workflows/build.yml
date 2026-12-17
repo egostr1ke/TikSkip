@@ -14,6 +14,14 @@ jobs:
       - name: Extract project
         run: unzip -o TikSkip-GitHub.zip -d project
 
+      - name: Apply TikSkip 2.0 updates
+        run: |
+          cp updates/MainActivity.kt project/app/src/main/java/com/tikskip/MainActivity.kt
+          mkdir -p project/app/src/main/res/drawable
+          cp updates/icon.xml project/app/src/main/res/drawable/tikskip_icon.xml
+          sed -i 's/<application /<application android:icon="@drawable\/tikskip_icon" /' project/app/src/main/AndroidManifest.xml
+          sed -i "s/versionCode 1; versionName '1.0'/versionCode 2; versionName '2.0'/" project/app/build.gradle
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
