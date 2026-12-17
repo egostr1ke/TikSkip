@@ -42,6 +42,24 @@ class AdDetector : AccessibilityService() {
  p.x=rect.left;p.y=rect.top
  try{wm.addView(v,p);mask=v;maskUntil=android.os.SystemClock.uptimeMillis()+1500;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
  }
+ private var audioLatencyStart=0L
+ private val audioPrefs by lazy { getSharedPreferences("skip",MODE_PRIVATE) }
+ private val audioListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+ if(key=="audio_hit_elapsed") handler.post { handleAudioHit() }
+ }
+ private fun handleAudioHit(){
+ val stamp=audioPrefs.getLong("audio_hit_elapsed",-100000L)
+ val age=android.os.SystemClock.elapsedRealtime()-stamp
+ if(age !in 0L..1200L || !audioPrefs.getBoolean("audio_skip",false) || !audioPrefs.getBoolean("enabled",false) || rootInActiveWindow?.packageName?.toString() !in supported)return
+ val now=android.os.SystemClock.uptimeMillis()
+ if(now-lastAdSeen>audioPrefs.getInt("guard_tenths",audioPrefs.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L) resetSeekGuard()
+ lastAdSeen=now
+ if(blocked || System.currentTimeMillis()-lastSeek<=2000)return
+ lastSeek=System.currentTimeMillis()
+ audioLatencyStart=stamp
+ seekForward()
+ audioLatencyStart=0L
+ }
  private fun seekForward(){
  val root=rootInActiveWindow ?: return
  if(root.packageName?.toString() !in supported) return
@@ -70,8 +88,9 @@ class AdDetector : AccessibilityService() {
  if(end-start<3f){diag("ocr_seek","Конец полосы");return}
  val path=android.graphics.Path().apply{moveTo(start,bounds.exactCenterY());lineTo(end,bounds.exactCenterY())}
  val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,350)).build()
+ val audioStamp=audioLatencyStart
  val ok=dispatchGesture(gesture,object:GestureResultCallback(){
- override fun onCompleted(g:android.accessibilityservice.GestureDescription?){val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
+ override fun onCompleted(g:android.accessibilityservice.GestureDescription?){if(audioStamp>0L)diag("audio_latency",(android.os.SystemClock.elapsedRealtime()-audioStamp).toString()+" мс до завершения жеста");val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
  override fun onCancelled(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест отменён")}
  },null)
  if(ok) seekCount++
@@ -115,7 +134,7 @@ class AdDetector : AccessibilityService() {
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
- val hit=if(harryVariant||codeContext||audioHit) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && hit !in listOf("промокод","promocode")){
  if(now-lastAdSeen>getSharedPreferences("skip",MODE_PRIVATE).let{it.getInt("guard_tenths",it.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L}) resetSeekGuard()
@@ -146,7 +165,7 @@ class AdDetector : AccessibilityService() {
  handler.postDelayed(this,500)
  }
  }
- override fun onServiceConnected(){diag("ocr_state","Служба подключена");handler.post(tick)}
+ override fun onServiceConnected(){audioPrefs.registerOnSharedPreferenceChangeListener(audioListener);diag("ocr_state","Служба подключена");handler.post(tick)}
  override fun onAccessibilityEvent(event:AccessibilityEvent?){
  if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED){
  val pkg=event.packageName?.toString().orEmpty()
@@ -156,5 +175,5 @@ class AdDetector : AccessibilityService() {
  }
  }
  override fun onInterrupt(){clearMask();active=false;diag("ocr_state","Служба остановлена")}
- override fun onDestroy(){clearMask();handler.removeCallbacks(tick);recognizer.close();super.onDestroy()}
+ override fun onDestroy(){audioPrefs.unregisterOnSharedPreferenceChangeListener(audioListener);clearMask();handler.removeCallbacks(tick);recognizer.close();super.onDestroy()}
 }
