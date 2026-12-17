@@ -74,7 +74,7 @@ class AdDetector : AccessibilityService() {
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
- if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>5000){
+ if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
  lastSeek=System.currentTimeMillis()
  seekForward()
  }
@@ -96,7 +96,7 @@ class AdDetector : AccessibilityService() {
  }
  })
  }
- handler.postDelayed(this,2000)
+ handler.postDelayed(this,500)
  }
  }
  override fun onServiceConnected(){diag("ocr_state","Служба подключена");handler.post(tick)}
