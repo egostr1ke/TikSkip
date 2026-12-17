@@ -68,7 +68,7 @@ class AdDetector : AccessibilityService() {
  val p=android.view.WindowManager.LayoutParams(rect.width(),rect.height(),android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,android.graphics.PixelFormat.TRANSLUCENT)
  p.gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
  p.x=rect.left;p.y=rect.top
- try{wm.addView(v,p);mask=v;maskRect=android.graphics.Rect(rect);maskCheckAt=android.os.SystemClock.uptimeMillis()+1000L;maskUntil=android.os.SystemClock.uptimeMillis()+audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
+ try{wm.addView(v,p);mask=v;maskRect=android.graphics.Rect(rect);maskCheckAt=android.os.SystemClock.uptimeMillis()+audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L;maskUntil=android.os.SystemClock.uptimeMillis()+audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
  }
  private var audioLatencyStart=0L
  private val audioPrefs by lazy { getSharedPreferences("skip",MODE_PRIVATE) }
@@ -169,14 +169,14 @@ class AdDetector : AccessibilityService() {
  if(player!=null)playerLastSeen=playerNow
  if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
- val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width())
- val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height()*2)
+ val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/3)
+ val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height()/2)
  val rect=android.graphics.Rect((b.left-padX).coerceAtLeast(0),(b.top-padY).coerceAtLeast(0),(b.right+padX).coerceAtMost(bitmap.width),(b.bottom+padY).coerceAtMost(bitmap.height))
  if(rect.width()>0 && rect.height()>0){playerRect=rect;showMask(rect)}
  }
  }
  if(player==null && playerRect!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){
- if(playerNow-playerLastSeen<=audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
+ if(playerNow-playerLastSeen<=audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L+audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
  }
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
  val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter"))
