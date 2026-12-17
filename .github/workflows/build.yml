@@ -31,6 +31,7 @@ jobs:
 
       - name: Apply experimental OCR detector
         run: |
+          cp updates/AudioProbe.kt project/app/src/main/java/com/tikskip/
           cp updates/AdDetector.kt project/app/src/main/java/com/tikskip/
           mkdir -p project/app/src/main/res/xml
           cat > project/app/src/main/res/xml/ocr_service.xml <<'EOF'
@@ -40,6 +41,8 @@ jobs:
           from pathlib import Path
           p=Path('project/app/src/main/AndroidManifest.xml')
           s=p.read_text()
+          s=s.replace('<application ', '<uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/><application ',1)
+          s=s.replace('</application>', '<service android:name=".AudioProbe" android:exported="false" android:foregroundServiceType="mediaProjection"/></application>')
           s=s.replace('<application ', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><application ', 1)
           s=s.replace('</application>', '<service android:name="com.tikskip.AdDetector" android:label="TikSkip OCR" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml/ocr_service"/></service></application>')
           p.write_text(s)
