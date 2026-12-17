@@ -31,34 +31,23 @@ class AdDetector : AccessibilityService() {
  val buffer=result.hardwareBuffer
  val bitmap=try { Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)?.copy(Bitmap.Config.ARGB_8888,false) } finally { buffer.close() }
  if(bitmap==null){busy=false;return}
- val enhanced=Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)
- val paint=android.graphics.Paint().apply { colorFilter=android.graphics.ColorMatrixColorFilter(floatArrayOf(1.4f,0f,0f,0f,-40f,0f,1.4f,0f,0f,-40f,0f,0f,1.4f,0f,-40f,0f,0f,0f,1f,0f)) }
- android.graphics.Canvas(enhanced).drawBitmap(bitmap,0f,0f,paint)
- val scaled=Bitmap.createScaledBitmap(enhanced,enhanced.width*2,enhanced.height*2,true)
- enhanced.recycle()
- recognizer.process(InputImage.fromBitmap(scaled,0)).addOnSuccessListener { result ->
- diag("ocr_error","Нет"); val p0=getSharedPreferences("skip",MODE_PRIVATE); p0.edit().putInt("ocr_frames",p0.getInt("ocr_frames",0)+1).apply()
+ recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
+ diag("ocr_error","Нет")
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
- val hit=listOf("ggsel","harrydoter","harrydotеr","harryd0ter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  if(active && hit!=null && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
  diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
  val p=getSharedPreferences("skip",MODE_PRIVATE)
  p.edit().putInt("detected",p.getInt("detected",0)+1).apply()
  Toast.makeText(this@AdDetector,"TikSkip: "+hit,Toast.LENGTH_SHORT).show()
- val nm=getSystemService(android.app.NotificationManager::class.java)
- if(Build.VERSION.SDK_INT>=26){
- nm.createNotificationChannel(android.app.NotificationChannel("ocr_hits","Обнаружение рекламы",android.app.NotificationManager.IMPORTANCE_HIGH))
- val n=android.app.Notification.Builder(this@AdDetector,"ocr_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: реклама обнаружена").setContentText(hit).setAutoCancel(true).build()
- if(Build.VERSION.SDK_INT<33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED) nm.notify(42,n)
  }
- }
- }.addOnFailureListener{diag("ocr_error",it.message ?: "OCR error")}.addOnCompleteListener{scaled.recycle();bitmap.recycle();busy=false}
+ }.addOnFailureListener{diag("ocr_error",it.message ?: "OCR error")}.addOnCompleteListener{bitmap.recycle();busy=false}
  }
  })
  }
- handler.postDelayed(this,750)
+ handler.postDelayed(this,2000)
  }
  }
  override fun onServiceConnected(){diag("ocr_state","Служба подключена");handler.post(tick)}
