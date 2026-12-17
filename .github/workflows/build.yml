@@ -27,7 +27,7 @@ jobs:
           cp updates/AdDetector.kt project/app/src/main/java/com/tikskip/
           mkdir -p project/app/src/main/res/xml
           cat > project/app/src/main/res/xml/ocr_service.xml <<'EOF'
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged" android:accessibilityFeedbackType="feedbackGeneric" android:canTakeScreenshot="true" android:notificationTimeout="100"/>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged" android:accessibilityFeedbackType="feedbackGeneric" android:canTakeScreenshot="true" android:canRetrieveWindowContent="true" android:notificationTimeout="100"/>
           EOF
           python3 - <<'PY'
           from pathlib import Path
