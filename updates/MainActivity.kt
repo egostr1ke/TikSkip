@@ -48,7 +48,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Тест распознавания интеграций"; setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.5 test",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Тест распознавания интеграций"; setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.6 test",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -71,6 +71,6 @@ class MainActivity: Activity() {
  }
  if(!nm.areNotificationsEnabled()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
  }
- private fun refreshDiagnostics(){ diagnostics.text=listOf("ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
+ private fun refreshDiagnostics(){ diagnostics.text=listOf("ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
  override fun onResume(){ super.onResume(); refreshDiagnostics(); count.text=prefs.getInt("count",0).toString(); render(false) }
 }
