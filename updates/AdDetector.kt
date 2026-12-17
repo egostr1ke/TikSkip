@@ -35,7 +35,7 @@ class AdDetector : AccessibilityService() {
  diag("ocr_error","Нет")
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
- val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=listOf("ggsel","harrydoter","harrydotеr","harryd0ter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  if(active && hit!=null && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
  diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
@@ -53,7 +53,7 @@ class AdDetector : AccessibilityService() {
  }
  })
  }
- handler.postDelayed(this,2000)
+ handler.postDelayed(this,750)
  }
  }
  override fun onServiceConnected(){diag("ocr_state","Служба подключена");handler.post(tick)}
