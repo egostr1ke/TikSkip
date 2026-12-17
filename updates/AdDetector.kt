@@ -96,7 +96,7 @@ class AdDetector : AccessibilityService() {
  val end=bounds.left+bounds.width()*((target-range.min)/span).coerceIn(0.01f,0.98f)
  if(end-start<3f){diag("ocr_seek","Конец полосы");return}
  val path=android.graphics.Path().apply{moveTo(start,bounds.exactCenterY());lineTo(end,bounds.exactCenterY())}
- val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,350)).build()
+ val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,150)).build()
  val audioStamp=audioLatencyStart
  val ok=dispatchGesture(gesture,object:GestureResultCallback(){
  override fun onCompleted(g:android.accessibilityservice.GestureDescription?){if(audioStamp>0L)diag("audio_latency",(android.os.SystemClock.elapsedRealtime()-audioStamp).toString()+" мс до завершения жеста");val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
@@ -172,7 +172,7 @@ class AdDetector : AccessibilityService() {
  }
  })
  }
- handler.postDelayed(this,500)
+ handler.postDelayed(this,350)
  }
  }
  override fun onServiceConnected(){audioPrefs.registerOnSharedPreferenceChangeListener(audioListener);diag("ocr_state","Служба подключена");handler.post(tick)}
