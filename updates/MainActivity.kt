@@ -49,7 +49,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.4 EXP • Audio",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.5 EXP • Audio",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -87,6 +87,14 @@ class MainActivity: Activity() {
  isChecked=prefs.getBoolean("audio_skip",false)
  setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("audio_skip",checked).remove("audio_hit_elapsed").apply()}
  };add(root,audioSkip,12)
+ add(root,label("Режим аудиораспознавания",15f,pink),12)
+ val modes=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
+ val standard=RadioButton(this).apply { id=View.generateViewId();text="Стандартный • 1 сек. / 76%";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
+ val fast=RadioButton(this).apply { id=View.generateViewId();text="Быстрый • 0,5 сек. / 90%";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
+ modes.addView(standard);modes.addView(fast)
+ modes.check(if(prefs.getBoolean("audio_fast",false))fast.id else standard.id)
+ modes.setOnCheckedChangeListener{_,id->prefs.edit().putBoolean("audio_fast",id==fast.id).remove("audio_hit_elapsed").apply()}
+ add(root,modes,4)
  val audio=label("Тест внутреннего звука",16f,pink)
  add(root,audio,12)
  audio.setOnClickListener {
