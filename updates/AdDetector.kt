@@ -31,8 +31,13 @@ class AdDetector : AccessibilityService() {
  val buffer=result.hardwareBuffer
  val bitmap=try { Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)?.copy(Bitmap.Config.ARGB_8888,false) } finally { buffer.close() }
  if(bitmap==null){busy=false;return}
- recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
- diag("ocr_error","Нет")
+ val enhanced=Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)
+ val paint=android.graphics.Paint().apply { colorFilter=android.graphics.ColorMatrixColorFilter(floatArrayOf(1.4f,0f,0f,0f,-40f,0f,1.4f,0f,0f,-40f,0f,0f,1.4f,0f,-40f,0f,0f,0f,1f,0f)) }
+ android.graphics.Canvas(enhanced).drawBitmap(bitmap,0f,0f,paint)
+ val scaled=Bitmap.createScaledBitmap(enhanced,enhanced.width*2,enhanced.height*2,true)
+ enhanced.recycle()
+ recognizer.process(InputImage.fromBitmap(scaled,0)).addOnSuccessListener { result ->
+ diag("ocr_error","Нет"); val p0=getSharedPreferences("skip",MODE_PRIVATE); p0.edit().putInt("ocr_frames",p0.getInt("ocr_frames",0)+1).apply()
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val hit=listOf("ggsel","harrydoter","harrydotеr","harryd0ter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
@@ -49,7 +54,7 @@ class AdDetector : AccessibilityService() {
  if(Build.VERSION.SDK_INT<33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED) nm.notify(42,n)
  }
  }
- }.addOnFailureListener{diag("ocr_error",it.message ?: "OCR error")}.addOnCompleteListener{bitmap.recycle();busy=false}
+ }.addOnFailureListener{diag("ocr_error",it.message ?: "OCR error")}.addOnCompleteListener{scaled.recycle();bitmap.recycle();busy=false}
  }
  })
  }
