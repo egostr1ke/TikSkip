@@ -35,8 +35,19 @@ class AdDetector : AccessibilityService() {
  if(span<=0f || range.current>=range.max) continue
  val target=(range.current+span*0.05f).coerceAtMost(range.max)
  val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
- val ok=node.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,args)
- diag("ocr_seek",if(ok) "Команда перемотки +5% отправлена" else "TikTok отклонил перемотку")
+ val bounds=android.graphics.Rect()
+ node.getBoundsInScreen(bounds)
+ if(bounds.width()<resources.displayMetrics.widthPixels*0.35f || bounds.width()<bounds.height()*3 || !node.isVisibleToUser){diag("ocr_seek","Не удалось безопасно определить полосу");return}
+ val start=bounds.left+bounds.width()*((range.current-range.min)/span).coerceIn(0.01f,0.98f)
+ val end=bounds.left+bounds.width()*((target-range.min)/span).coerceIn(0.01f,0.98f)
+ if(end-start<3f){diag("ocr_seek","Конец полосы");return}
+ val path=android.graphics.Path().apply{moveTo(start,bounds.exactCenterY());lineTo(end,bounds.exactCenterY())}
+ val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,350)).build()
+ val ok=dispatchGesture(gesture,object:GestureResultCallback(){
+ override fun onCompleted(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
+ override fun onCancelled(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест отменён")}
+ },null)
+ if(!ok) diag("ocr_seek","Жест отклонён")
  return
  }
  for(i in 0 until node.childCount) node.getChild(i)?.let{queue.add(it)}
