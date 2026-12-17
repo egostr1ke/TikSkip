@@ -53,6 +53,16 @@ class MainActivity: Activity() {
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
+ val guardLabel=label("Сброс защиты: "+prefs.getInt("guard_seconds",8)+" сек.",14f,pink)
+ add(root,guardLabel,12)
+ val guardSlider=SeekBar(this).apply {
+ max=9; progress=prefs.getInt("guard_seconds",8).coerceIn(1,10)-1
+ setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+ override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){guardLabel.text="Сброс защиты: "+(value+1)+" сек.";prefs.edit().putInt("guard_seconds",value+1).apply()}
+ override fun onStartTrackingTouch(bar:SeekBar?){}
+ override fun onStopTrackingTouch(bar:SeekBar?){}
+ })
+ };add(root,guardSlider,4)
  val audio=label("Тест внутреннего звука",16f,pink)
  add(root,audio,12)
  audio.setOnClickListener {
