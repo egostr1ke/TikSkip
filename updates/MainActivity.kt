@@ -1,0 +1,62 @@
+package com.tikskip
+import android.app.Activity
+import android.os.Bundle
+import android.content.Intent
+import android.provider.Settings
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.HapticFeedbackConstants
+import android.widget.*
+import android.animation.ValueAnimator
+import android.view.animation.OvershootInterpolator
+
+class MainActivity: Activity() {
+ private val prefs by lazy { getSharedPreferences("skip", MODE_PRIVATE) }
+ private lateinit var count: TextView
+ private lateinit var status: TextView
+ private lateinit var thumb: View
+ private lateinit var track: FrameLayout
+ private val pink=Color.rgb(245,155,205)
+ private val muted=Color.rgb(178,165,184)
+ private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+ private fun bg(c:Int,r:Int=24)=GradientDrawable().apply { setColor(c); cornerRadius=dp(r).toFloat() }
+ private fun label(s:String,size:Float,c:Int=Color.WHITE)=TextView(this).apply { text=s; textSize=size; setTextColor(c); gravity=Gravity.CENTER; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL) }
+ private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL }
+ private fun add(parent:LinearLayout,v:View,margin:Int=12){ parent.addView(v,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(margin) }) }
+ private fun card()=column().apply { background=bg(Color.rgb(31,26,38)); setPadding(dp(20),dp(20),dp(20),dp(20)) }
+ override fun onCreate(savedInstanceState:Bundle?) {
+ super.onCreate(savedInstanceState)
+ window.statusBarColor=Color.rgb(16,14,21); window.navigationBarColor=window.statusBarColor
+ val scroll=ScrollView(this).apply { setBackgroundColor(Color.rgb(16,14,21)); clipToPadding=false; fitsSystemWindows=true }
+ val root=column().apply { setPadding(dp(24),dp(40),dp(24),dp(32)) }; scroll.addView(root)
+ add(root,label("TikSkip",36f,pink),0); add(root,label("Less ads. More vibes.",15f,muted),4)
+ val stats=card(); add(root,stats,28); add(stats,label("СТАТИСТИКА",12f,muted),0)
+ count=label("0",64f,pink); add(stats,count,8); add(stats,label("Пропущено рекламы",16f),0)
+ add(stats,label("Больше времени на любимые видео",12f,muted),14)
+ val controls=card(); add(root,controls,16)
+ val row=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+ val words=column().apply { gravity=Gravity.START }; words.addView(label("Автопропуск",18f)); status=label("",13f,muted); words.addView(status)
+ row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+ track=FrameLayout(this); row.addView(track,LinearLayout.LayoutParams(dp(64),dp(36)))
+ thumb=View(this).apply { background=bg(Color.WHITE,30); elevation=dp(3).toFloat() }
+ track.addView(thumb,FrameLayout.LayoutParams(dp(28),dp(28)).apply { leftMargin=dp(4); topMargin=dp(4) })
+ track.contentDescription="Автопропуск"; track.isFocusable=true
+ track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
+ controls.addView(row); render(false)
+ val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
+ add(root,button,24); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.0",12f,muted),24)
+ setContentView(scroll)
+ root.alpha=0f; root.translationY=dp(12).toFloat(); root.animate().alpha(1f).translationY(0f).setDuration(450).start()
+ }
+ private fun render(animated:Boolean){
+ val enabled=prefs.getBoolean("enabled",false); status.text=if(enabled) "Включено" else "Выключено"
+ val target=if(enabled) dp(28).toFloat() else 0f
+ val color=if(enabled) pink else Color.rgb(75,65,82)
+ track.background=bg(color,30); track.isSelected=enabled
+ if(animated) thumb.animate().translationX(target).setInterpolator(OvershootInterpolator(0.7f)).setDuration(420).start() else thumb.translationX=target
+ }
+ override fun onResume(){ super.onResume(); count.text=prefs.getInt("count",0).toString(); render(false) }
+}
