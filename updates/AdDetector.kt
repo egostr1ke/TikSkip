@@ -14,7 +14,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 internal object AdDatabase {
  data class Entry(val id:String,val name:String,val methods:String,val defaultAction:String,val mask:Boolean=false)
- val entries=listOf(Entry("tastydrop","Tasty Drop","OCR + звук (тест)","notify"),Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true),Entry("ggsel","GGsel","OCR","seek"),Entry("skinhouse","Skinhouse","OCR","seek"),Entry("dotagod","DotaGod","OCR","seek"))
+ val entries=listOf(Entry("tastydrop","Tasty Drop","OCR + звук (тест)","notify"),Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true))
  fun action(p:android.content.SharedPreferences,id:String):String {
  val e=entries.firstOrNull{it.id==id} ?: return "notify"
  val a=p.getString("ad_action_"+id,e.defaultAction) ?: e.defaultAction
