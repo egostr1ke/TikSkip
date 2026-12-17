@@ -60,7 +60,7 @@ class AdDetector : AccessibilityService() {
  blocked=true;diag("ocr_seek","Защита: повтор или лимит перемоток");return
  }
  previousProgress=progress
- val target=(range.current+span*(getSharedPreferences("skip",MODE_PRIVATE).getInt("seek_percent",5).coerceIn(1,30)/100f)).coerceAtMost(range.max)
+ val target=(range.current+span*(getSharedPreferences("skip",MODE_PRIVATE).let{it.getInt("seek_tenths",it.getInt("seek_percent",5)*10).coerceIn(10,300)/1000f})).coerceAtMost(range.max)
  val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
  val bounds=android.graphics.Rect()
  node.getBoundsInScreen(bounds)
@@ -112,10 +112,13 @@ class AdDetector : AccessibilityService() {
  }
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
  val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter")||t.contains("кими")||normalized.contains("kimi"))
- val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val prefs=getSharedPreferences("skip",MODE_PRIVATE)
+ val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
+ val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
+ val hit=if(harryVariant||codeContext||audioHit) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && hit !in listOf("промокод","promocode")){
- if(now-lastAdSeen>getSharedPreferences("skip",MODE_PRIVATE).getInt("guard_seconds",8).coerceIn(1,10)*1000L) resetSeekGuard()
+ if(now-lastAdSeen>getSharedPreferences("skip",MODE_PRIVATE).let{it.getInt("guard_tenths",it.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L}) resetSeekGuard()
  lastAdSeen=now
  }
  if(!blocked && rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
