@@ -14,7 +14,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 internal object AdDatabase {
  data class Entry(val id:String,val name:String,val methods:String,val defaultAction:String,val mask:Boolean=false)
- val entries=listOf(Entry("tastydrop","Tasty Drop","OCR + звук (тест)","notify"),Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true))
+ val entries=listOf(Entry("tastydrop","Tasty Drop","OCR + звук (тест)","notify"),Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR + визуальный тест","mask",true))
  fun action(p:android.content.SharedPreferences,id:String):String {
  val e=entries.firstOrNull{it.id==id} ?: return "notify"
  val a=p.getString("ad_action_"+id,e.defaultAction) ?: e.defaultAction
@@ -47,6 +47,42 @@ class AdDetector : AccessibilityService() {
  private var lastAdSeen=0L
  private fun resetSeekGuard(){seekCount=0;previousProgress=-1f;blocked=false}
 
+ private val playerTemplates=listOf(".................................B......BBW......B..BB.....BW..B...BBB........BB.WWWWWW.WW........B...WWBBB...B......BPPPPBB...BBB........PWWP...BBBB........PYYPP..BBP........P.WWP...BB.........P.BB..............................",
+".................................W.........BB.......W.P......BBB...PP.WWPP.....PBBBWWWW.PPP......BBBBBB.W....PP......BB.BBBW...BBB.....BB..BB...Y.BBB.....BWWBB.Y.YYYWBB......BBBB.Y..YYWW........B.................................",
+"..................................................B.............B..PP.WW........WW.BBPPP.P...........WWWWWWWWWW.......BBBB.B...W..........BBBB..BBBB.........BBBP...............BBW.................................................",
+"..........................................BWB.....Y.........BWWBB..P.YYP.......BBBB..PP..YP.......BBB.BBPP.Y.PP..............Y...P.......WW.WWW....PP.....WWWW.WW.WW.PW......W.W.B..W.W.........WWBBBBBW.W..........................",
+"...........................W...BB...........BBW...BB........BW...WW..WB.......BWWWWWWW..PP........B.W..WW.PPP..........WW.WW.PPPP......WWW....WWWPP.......WW.BBB...WPW........WW.BB..WWW............................................")
+ private fun visualPlayer(bitmap:Bitmap):android.graphics.Rect?{
+ val hsv=FloatArray(3)
+ var best=0f
+ var found:android.graphics.Rect?=null
+ for(scale in listOf(0.9f,1f,1.1f))for(dy in listOf(-0.06f,-0.03f,0f,0.03f,0.06f)){
+ val w=(bitmap.width*380f/576*scale).toInt()
+ val h=(bitmap.width*230f/576*scale).toInt()
+ val x=(bitmap.width-w)/2
+ val y=(bitmap.height*(225f/1024+dy)-h/2).toInt()
+ if(x<0 || y<0 || x+w>bitmap.width || y+h>bitmap.height)continue
+ val crop=Bitmap.createBitmap(bitmap,x,y,w,h)
+ val small=Bitmap.createScaledBitmap(crop,19,12,true)
+ val chars=CharArray(228)
+ for(i in chars.indices){
+ android.graphics.Color.colorToHSV(small.getPixel(i%19,i/19),hsv)
+ val hu=hsv[0]/2;val sat=hsv[1]*255;val v=hsv[2]*255
+ chars[i]=when{v>165 && sat<65->'W';sat>85 && hu>=80 && hu<135 && v>85->'B';sat>85 && hu>=135 && hu<175 && v>85->'P';sat>90 && hu>=8 && hu<35 && v>100->'Y';else->'.'}
+ }
+ if(small!==crop)small.recycle()
+ if(crop!==bitmap)crop.recycle()
+ for(ref in playerTemplates){
+ if(ref.length!=228)continue
+ var count=0;var hits=0
+ for(i in chars.indices)if(ref[i]!='.'){count++;if(chars[i]==ref[i])hits++}
+ val score=hits.toFloat()/count.coerceAtLeast(1)
+ if(score>best){best=score;found=android.graphics.Rect(x,y,x+w,y+h)}
+ }
+ }
+ diag("player_visual",(best*100).toInt().toString()+"%")
+ return if(best>=0.68f)found else null
+ }
  private var mask:android.view.View?=null
  private var maskUntil=0L
  private var maskRect:android.graphics.Rect?=null
@@ -156,6 +192,7 @@ class AdDetector : AccessibilityService() {
  val buffer=result.hardwareBuffer
  val bitmap=try { Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)?.copy(Bitmap.Config.ARGB_8888,false) } finally { buffer.close() }
  if(bitmap==null){busy=false;return}
+ val visual=visualPlayer(bitmap)
  recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
  diag("ocr_error","Нет")
  val epochAtFrame=frameEpoch
@@ -166,7 +203,8 @@ class AdDetector : AccessibilityService() {
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val player=result.textBlocks.flatMap{it.lines}.firstOrNull{line->val b=line.boundingBox; b!=null && b.top>=bitmap.height*0.16f && b.bottom<=bitmap.height*0.90f && line.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
  val playerNow=android.os.SystemClock.uptimeMillis()
- if(player!=null)playerLastSeen=playerNow
+ if(player!=null || visual!=null)playerLastSeen=playerNow
+ if(visual!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){playerRect=visual;showMask(visual)}
  if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
  val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/3)
@@ -175,7 +213,7 @@ class AdDetector : AccessibilityService() {
  if(rect.width()>0 && rect.height()>0){playerRect=rect;showMask(rect)}
  }
  }
- if(player==null && playerRect!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){
+ if(player==null && visual==null && playerRect!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){
  if(playerNow-playerLastSeen<=audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L+audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
  }
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
@@ -183,7 +221,7 @@ class AdDetector : AccessibilityService() {
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
- val hit=if(t.contains("tastydrop")||normalized.contains("tastydrop")||t.contains("tastydr0p")) "tastydrop" else if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else null
+ val hit=if(t.contains("tastydrop")||normalized.contains("tastydrop")||t.contains("tastydr0p")) "tastydrop" else if(harryVariant||codeContext) "harrydoter" else if(player!=null || visual!=null) "playerok" else null
  val action=hit?.let{AdDatabase.action(prefs,it)} ?: "ignore"
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && action=="seek"){
