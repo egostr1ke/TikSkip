@@ -28,14 +28,14 @@ class AudioProbe: Service(){
  val r=AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(maxOf(size,32000)).setAudioPlaybackCaptureConfig(cfg).build()
  recorder=r;r.startRecording();running=true
  Thread{
- val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;val b=ShortArray(1600);var peak=0;var frames=0;val end=SystemClock.elapsedRealtime()+30000
+ val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;var current=0.0;val b=ShortArray(1600);var peak=0;var frames=0;val end=SystemClock.elapsedRealtime()+30000
  while(running && SystemClock.elapsedRealtime()<end){
  val n=r.read(b,0,b.size)
  if(n<=0){report("Ошибка чтения: "+n);break}
  for(j in 0 until n)peak=maxOf(peak,kotlin.math.abs(b[j].toInt()))
  frames++
  if(n==b.size){
- val score=matcher.accept(b);best=maxOf(best,score)
+ val score=matcher.accept(b);current=score;best=maxOf(best,score)
  if(score>=0.76 && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
  lastNotice=SystemClock.elapsedRealtime()
  try{
@@ -44,7 +44,7 @@ class AudioProbe: Service(){
  }catch(_:Exception){}
  }
  }
- if(frames%10==0)report("Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
+ if(frames%10==0)report("Кадров: "+frames+"; пик: "+peak+"; сейчас: "+(current*100).toInt()+"%; максимум: "+(best*100).toInt()+"%")
  }
  if(frames>0)report("Тест завершён. Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
  stopSelf()
@@ -77,13 +77,13 @@ private class HarryMatcher {
  }
  val order=(0..7).sortedByDescending{energy[it]}
  history.addLast(""+('A'+order[0])+('A'+order[1]))
- if(history.size>25)history.removeFirst()
- if(history.size<25)return 0.0
+ if(history.size>15)history.removeFirst()
+ if(history.size<15)return 0.0
  val h=history.toList();var best=0.0
- for(ref in refs)for(start in 0..(ref.length/2-25)){
+ for(ref in refs)for(start in 0..(ref.length/2-15)){
  var score=0.0
- for(j in 0 until 25){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
- best=maxOf(best,score/25)
+ for(j in 0 until 15){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
+ best=maxOf(best,score/15)
  }
  return best
  }
