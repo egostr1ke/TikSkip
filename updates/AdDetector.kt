@@ -38,18 +38,23 @@ class AdDetector : AccessibilityService() {
 
  private var mask:android.view.View?=null
  private var maskUntil=0L
+ private var maskRect:android.graphics.Rect?=null
  private fun clearMask(){
  mask?.let{try{getSystemService(android.view.WindowManager::class.java).removeViewImmediate(it)}catch(_:Exception){}}
- mask=null
+ mask=null;maskRect=null
  }
  private fun showMask(rect:android.graphics.Rect){
  if(mask!=null)return
  val wm=getSystemService(android.view.WindowManager::class.java)
- val v=android.view.View(this).apply{setBackgroundColor(android.graphics.Color.BLACK)}
+ val v=android.widget.TextView(this).apply{
+ text="tikskip ♡\nРеклама скрыта";textSize=13f;gravity=android.view.Gravity.CENTER
+ setTextColor(android.graphics.Color.rgb(255,172,213))
+ background=android.graphics.drawable.GradientDrawable().apply{setColor(android.graphics.Color.rgb(25,20,28));cornerRadius=8*resources.displayMetrics.density}
+ }
  val p=android.view.WindowManager.LayoutParams(rect.width(),rect.height(),android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,android.graphics.PixelFormat.TRANSLUCENT)
  p.gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
  p.x=rect.left;p.y=rect.top
- try{wm.addView(v,p);mask=v;maskUntil=android.os.SystemClock.uptimeMillis()+1500;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
+ try{wm.addView(v,p);mask=v;maskRect=android.graphics.Rect(rect);maskUntil=android.os.SystemClock.uptimeMillis()+audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
  }
  private var audioLatencyStart=0L
  private val audioPrefs by lazy { getSharedPreferences("skip",MODE_PRIVATE) }
@@ -114,7 +119,7 @@ class AdDetector : AccessibilityService() {
  override fun run(){
  val foreground=rootInActiveWindow?.packageName?.toString()
  active=foreground in supported
- if(!active || android.os.SystemClock.uptimeMillis()>=maskUntil || !getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)) clearMask()
+ if(!active || android.os.SystemClock.uptimeMillis()>=maskUntil || !getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) || AdDatabase.action(audioPrefs,"playerok")!="mask") clearMask()
  if(foreground!=null) diag("ocr_package",foreground)
  diag("ocr_state",if(active) "TikTok активен" else "Ожидание TikTok")
  if(active && mask==null && !busy && Build.VERSION.SDK_INT>=30 && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("ocr",false)){
@@ -133,8 +138,9 @@ class AdDetector : AccessibilityService() {
  val player=result.textBlocks.flatMap{it.lines}.firstOrNull{it.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
  if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
- val pad=(12*resources.displayMetrics.density).toInt()
- val rect=android.graphics.Rect((b.left-pad).coerceAtLeast(0),(b.top-pad).coerceAtLeast(0),(b.right+pad).coerceAtMost(bitmap.width),(b.bottom+pad).coerceAtMost(bitmap.height))
+ val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/2)
+ val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height())
+ val rect=android.graphics.Rect((b.left-padX).coerceAtLeast(0),(b.top-padY).coerceAtLeast(0),(b.right+padX).coerceAtMost(bitmap.width),(b.bottom+padY).coerceAtMost(bitmap.height))
  if(rect.width()>0 && rect.height()>0) showMask(rect)
  }
  }
