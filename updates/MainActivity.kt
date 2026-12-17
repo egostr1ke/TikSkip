@@ -49,12 +49,25 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.1 EXP • Playerok",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.1 EXP • Audio",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
+ val audio=label("Тест внутреннего звука",16f,pink)
+ add(root,audio,12)
+ audio.setOnClickListener {
+ if(android.os.Build.VERSION.SDK_INT<29) return@setOnClickListener
+ if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),71)
+ else startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent(),72)
+ }
+ val stopAudio=label("Остановить тест звука",14f,muted)
+ stopAudio.setOnClickListener { stopService(Intent(this,AudioProbe::class.java)) }; add(root,stopAudio,8)
  setContentView(scroll)
  root.alpha=0f; root.translationY=dp(12).toFloat(); root.animate().alpha(1f).translationY(0f).setDuration(450).start()
+ }
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+ super.onActivityResult(requestCode,resultCode,data)
+ if(requestCode==72 && resultCode==RESULT_OK && data!=null) startForegroundService(Intent(this,AudioProbe::class.java).putExtra("consent",data))
  }
  private fun render(animated:Boolean){
  val enabled=prefs.getBoolean("enabled",false); status.text=if(enabled) "Включено" else "Выключено"
@@ -72,6 +85,6 @@ class MainActivity: Activity() {
  }
  if(!nm.areNotificationsEnabled()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
  }
- private fun refreshDiagnostics(){ diagnostics.text=listOf("ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
+ private fun refreshDiagnostics(){ diagnostics.text=listOf("audio_probe" to "Внутренний звук", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
  override fun onResume(){ super.onResume(); refreshDiagnostics(); count.text=prefs.getInt("count",0).toString(); render(false) }
 }
