@@ -49,7 +49,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.6 EXP • Audio",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.0 EXP • Database",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -105,6 +105,38 @@ class MainActivity: Activity() {
  }
  val stopAudio=label("Остановить аудиораспознавание",14f,muted)
  stopAudio.setOnClickListener { stopService(Intent(this,AudioProbe::class.java)) }; add(root,stopAudio,8)
+ val mainViews=(0 until root.childCount).map{root.getChildAt(it)}
+ val database=column()
+ add(database,label("База интеграций",24f,pink),12)
+ add(database,label("Выбери действие отдельно для каждой рекламы",13f,muted),8)
+ for(entry in AdDatabase.entries){
+ val c=card();add(database,c,12)
+ add(c,label(entry.name,19f,pink),0)
+ add(c,label(entry.methods,13f,muted),4)
+ val actions=if(entry.mask) listOf("seek","mask","notify","ignore") else listOf("seek","notify","ignore")
+ val names=mapOf("seek" to "Перематывать","mask" to "Маскировать","notify" to "Только уведомление","ignore" to "Игнорировать")
+ val group=RadioGroup(this).apply{orientation=RadioGroup.VERTICAL}
+ val ids=mutableMapOf<Int,String>()
+ for(a in actions){
+ val radio=RadioButton(this).apply{id=View.generateViewId();text=names[a];typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink)}
+ ids[radio.id]=a;group.addView(radio)
+ if(a==AdDatabase.action(prefs,entry.id))group.check(radio.id)
+ }
+ group.setOnCheckedChangeListener{_,id->ids[id]?.let{prefs.edit().putString("ad_action_"+entry.id,it).remove("audio_hit_elapsed").apply()}}
+ add(c,group,8)
+ }
+ add(root,database,12);database.visibility=View.GONE
+ val tabs=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+ val home=label("Главная",15f,pink);val ads=label("Интеграции",15f,muted)
+ for(tab in listOf(home,ads)){tab.setPadding(0,dp(16),0,dp(16));tabs.addView(tab,LinearLayout.LayoutParams(0,-2,1f))}
+ root.addView(tabs,0)
+ fun showDatabase(show:Boolean){
+ mainViews.forEach{it.visibility=if(show)View.GONE else View.VISIBLE}
+ database.visibility=if(show)View.VISIBLE else View.GONE
+ home.setTextColor(if(show)muted else pink);ads.setTextColor(if(show)pink else muted)
+ scroll.smoothScrollTo(0,0)
+ }
+ home.setOnClickListener{showDatabase(false)};ads.setOnClickListener{showDatabase(true)}
  setContentView(scroll)
  root.alpha=0f; root.translationY=dp(12).toFloat(); root.animate().alpha(1f).translationY(0f).setDuration(450).start()
  }
