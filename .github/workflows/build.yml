@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [experimental]
 
 jobs:
   build:
@@ -72,7 +72,7 @@ jobs:
           path: project/app/build/outputs/apk/debug/*.apk
 
       - name: Publish Kawaii Edition prerelease
-        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        if: ${{ false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
