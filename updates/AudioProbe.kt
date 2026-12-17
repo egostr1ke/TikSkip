@@ -35,12 +35,14 @@ class AudioProbe: Service(){
  for(j in 0 until n)peak=maxOf(peak,kotlin.math.abs(b[j].toInt()))
  frames++
  if(n==b.size){
- val score=matcher.accept(b);current=score;best=maxOf(best,score)
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
- if(score>=0.76 && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
+ val fast=prefs.getBoolean("audio_fast",false)
+ val threshold=if(fast)0.90 else 0.76
+ val score=matcher.accept(b,if(fast)5 else 10);current=score;best=maxOf(best,score)
+ if(score>=threshold && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
  prefs.edit().putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
  }
- if(score>=0.76 && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
+ if(score>=threshold && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
  lastNotice=SystemClock.elapsedRealtime()
  try{
  nm.createNotificationChannel(NotificationChannel("audio_hits","Аудиораспознавание",NotificationManager.IMPORTANCE_HIGH))
@@ -69,7 +71,7 @@ private class HarryMatcher {
  private val edges=intArrayOf(8,16,25,40,63,100,160,250,400)
  private val window=DoubleArray(1600){0.5-0.5*kotlin.math.cos(2*Math.PI*it/1599)}
  private val coeff=DoubleArray(400){2*kotlin.math.cos(2*Math.PI*it/1600)}
- fun accept(b:ShortArray):Double {
+ fun accept(b:ShortArray,frames:Int):Double {
  val x=DoubleArray(1600){b[it]*window[it]}
  if(x.sumOf{it*it}<1000000){history.clear();return 0.0}
  val energy=DoubleArray(8)
@@ -82,12 +84,12 @@ private class HarryMatcher {
  val order=(0..7).sortedByDescending{energy[it]}
  history.addLast(""+('A'+order[0])+('A'+order[1]))
  if(history.size>10)history.removeFirst()
- if(history.size<10)return 0.0
- val h=history.toList();var best=0.0
- for(ref in refs)for(start in 0..(ref.length/2-10)){
+ if(history.size<frames)return 0.0
+ val h=history.toList().takeLast(frames);var best=0.0
+ for(ref in refs)for(start in 0..(ref.length/2-frames)){
  var score=0.0
- for(j in 0 until 10){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
- best=maxOf(best,score/10)
+ for(j in 0 until frames){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
+ best=maxOf(best,score/frames)
  }
  return best
  }
