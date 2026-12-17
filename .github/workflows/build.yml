@@ -72,9 +72,10 @@ jobs:
           path: project/app/build/outputs/apk/debug/*.apk
 
       - name: Publish Kawaii Edition prerelease
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp project/app/build/outputs/apk/debug/*.apk TikSkip-0.1.0.apk
+          if gh release view v0.1.0 >/dev/null 2>&1; then exit 0; fi
           gh release create v0.1.0 TikSkip-0.1.0.apk --target "$GITHUB_SHA" --title "TikSkip 0.1.0 — Kawaii Edition" --prerelease --notes "Experimental Android release: local OCR, ad integration detection, notifications and playback seeking. Kawaii Minimal UI with Comfortaa. Debug APK; not all integrations are supported."
