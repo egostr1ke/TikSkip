@@ -49,13 +49,17 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.1 EXP • Audio",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.1.2 EXP • Audio",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
  val guardLabel=label("Сброс защиты: "+prefs.getInt("guard_seconds",8)+" сек.",14f,pink)
  add(root,guardLabel,12)
  val guardSlider=SeekBar(this).apply {
+ progressTintList=android.content.res.ColorStateList.valueOf(pink)
+ progressBackgroundTintList=android.content.res.ColorStateList.valueOf(Color.rgb(65,45,62))
+ thumbTintList=android.content.res.ColorStateList.valueOf(pink)
+ splitTrack=false
  max=9; progress=prefs.getInt("guard_seconds",8).coerceIn(1,10)-1
  setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
  override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){guardLabel.text="Сброс защиты: "+(value+1)+" сек.";prefs.edit().putInt("guard_seconds",value+1).apply()}
@@ -63,6 +67,20 @@ class MainActivity: Activity() {
  override fun onStopTrackingTouch(bar:SeekBar?){}
  })
  };add(root,guardSlider,4)
+ val seekLabel=label("Шаг перемотки: "+prefs.getInt("seek_percent",5)+"%",14f,pink)
+ add(root,seekLabel,12)
+ val seekSlider=SeekBar(this).apply{
+ progressTintList=android.content.res.ColorStateList.valueOf(pink)
+ progressBackgroundTintList=android.content.res.ColorStateList.valueOf(Color.rgb(65,45,62))
+ thumbTintList=android.content.res.ColorStateList.valueOf(pink)
+ splitTrack=false
+ max=29;progress=prefs.getInt("seek_percent",5).coerceIn(1,30)-1
+ setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+ override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){seekLabel.text="Шаг перемотки: "+(value+1)+"%";prefs.edit().putInt("seek_percent",value+1).apply()}
+ override fun onStartTrackingTouch(bar:SeekBar?){}
+ override fun onStopTrackingTouch(bar:SeekBar?){}
+ })
+ };add(root,seekSlider,4)
  val audio=label("Тест внутреннего звука",16f,pink)
  add(root,audio,12)
  audio.setOnClickListener {
