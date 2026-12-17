@@ -21,6 +21,12 @@ class AdDetector : AccessibilityService() {
  private var busy=false
  private var lastHit=0L
  private var lastSeek=0L
+ private var seekCount=0
+ private var previousProgress=-1f
+ private var blocked=false
+ private var lastAdSeen=0L
+ private fun resetSeekGuard(){seekCount=0;previousProgress=-1f;blocked=false}
+
  private var mask:android.view.View?=null
  private var maskUntil=0L
  private fun clearMask(){
@@ -48,7 +54,13 @@ class AdDetector : AccessibilityService() {
  if(range!=null && node.actionList.any{it.id==android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id} && (desc.contains("seek")||desc.contains("progress")||desc.contains("playback")||desc.contains("воспроизвед")||node.className?.toString()=="android.widget.SeekBar")){
  val span=range.max-range.min
  if(span<=0f || range.current>=range.max) continue
- val target=(range.current+span*0.05f).coerceAtMost(range.max)
+ val progress=(range.current-range.min)/span
+ if(blocked)return
+ if((previousProgress>=0f && progress+0.025f<previousProgress) || progress>=0.90f || seekCount>=5){
+ blocked=true;diag("ocr_seek","Защита: повтор, конец ролика или лимит перемоток");return
+ }
+ previousProgress=progress
+ val target=(range.current+span*0.05f).coerceAtMost(range.min+span*0.95f)
  val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
  val bounds=android.graphics.Rect()
  node.getBoundsInScreen(bounds)
@@ -62,6 +74,7 @@ class AdDetector : AccessibilityService() {
  override fun onCompleted(g:android.accessibilityservice.GestureDescription?){val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
  override fun onCancelled(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест отменён")}
  },null)
+ if(ok) seekCount++
  if(!ok) diag("ocr_seek","Жест отклонён")
  return
  }
@@ -100,7 +113,12 @@ class AdDetector : AccessibilityService() {
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
  val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter")||t.contains("кими")||normalized.contains("kimi"))
  val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
- if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
+ val now=android.os.SystemClock.uptimeMillis()
+ if(hit!=null && hit !in listOf("промокод","promocode")){
+ if(now-lastAdSeen>8000) resetSeekGuard()
+ lastAdSeen=now
+ }
+ if(!blocked && rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
  lastSeek=System.currentTimeMillis()
  seekForward()
  }
