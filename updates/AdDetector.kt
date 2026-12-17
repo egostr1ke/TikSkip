@@ -56,11 +56,11 @@ class AdDetector : AccessibilityService() {
  if(span<=0f || range.current>=range.max) continue
  val progress=(range.current-range.min)/span
  if(blocked)return
- if((previousProgress>=0f && progress+0.025f<previousProgress) || progress>=0.90f || seekCount>=5){
- blocked=true;diag("ocr_seek","Защита: повтор, конец ролика или лимит перемоток");return
+ if((previousProgress>=0f && progress+0.025f<previousProgress) || seekCount>=5){
+ blocked=true;diag("ocr_seek","Защита: повтор или лимит перемоток");return
  }
  previousProgress=progress
- val target=(range.current+span*0.05f).coerceAtMost(range.min+span*0.95f)
+ val target=(range.current+span*0.05f).coerceAtMost(range.max)
  val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
  val bounds=android.graphics.Rect()
  node.getBoundsInScreen(bounds)
