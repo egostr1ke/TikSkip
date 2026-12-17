@@ -12,6 +12,15 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
+internal object AdDatabase {
+ data class Entry(val id:String,val name:String,val methods:String,val defaultAction:String,val mask:Boolean=false)
+ val entries=listOf(Entry("harrydoter","Harry Doter","OCR + звук","seek"),Entry("playerok","Playerok","OCR","mask",true),Entry("ggsel","GGsel","OCR","seek"),Entry("skinhouse","Skinhouse","OCR","seek"),Entry("dotagod","DotaGod","OCR","seek"))
+ fun action(p:android.content.SharedPreferences,id:String):String {
+ val e=entries.firstOrNull{it.id==id} ?: return "notify"
+ val a=p.getString("ad_action_"+id,e.defaultAction) ?: e.defaultAction
+ return if(a in listOf("seek","notify","ignore") || (a=="mask" && e.mask))a else e.defaultAction
+ }
+}
 class AdDetector : AccessibilityService() {
  private val handler=Handler(Looper.getMainLooper())
  private val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -54,7 +63,7 @@ class AdDetector : AccessibilityService() {
  val now=android.os.SystemClock.uptimeMillis()
  if(now-lastAdSeen>audioPrefs.getInt("guard_tenths",audioPrefs.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L) resetSeekGuard()
  lastAdSeen=now
- if(blocked || System.currentTimeMillis()-lastSeek<=2000)return
+ if(AdDatabase.action(audioPrefs,"harrydoter")!="seek" || blocked || System.currentTimeMillis()-lastSeek<=2000)return
  lastSeek=System.currentTimeMillis()
  audioLatencyStart=stamp
  seekForward()
@@ -122,7 +131,7 @@ class AdDetector : AccessibilityService() {
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val player=result.textBlocks.flatMap{it.lines}.firstOrNull{it.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
- if(player!=null && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
+ if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
  val pad=(12*resources.displayMetrics.density).toInt()
  val rect=android.graphics.Rect((b.left-pad).coerceAtLeast(0),(b.top-pad).coerceAtLeast(0),(b.right+pad).coerceAtMost(bitmap.width),(b.bottom+pad).coerceAtMost(bitmap.height))
@@ -134,17 +143,18 @@ class AdDetector : AccessibilityService() {
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
- val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ val hit=if(harryVariant||codeContext) "harrydoter" else if(player!=null) "playerok" else AdDatabase.entries.filter{it.id!="harrydoter" && it.id!="playerok"}.map{it.id}.firstOrNull{t.contains(it)||normalized.contains(it)}
+ val action=hit?.let{AdDatabase.action(prefs,it)} ?: "ignore"
  val now=android.os.SystemClock.uptimeMillis()
- if(hit!=null && hit !in listOf("промокод","promocode")){
+ if(hit!=null && action=="seek"){
  if(now-lastAdSeen>getSharedPreferences("skip",MODE_PRIVATE).let{it.getInt("guard_tenths",it.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L}) resetSeekGuard()
  lastAdSeen=now
  }
- if(!blocked && rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
+ if(!blocked && rootInActiveWindow?.packageName?.toString() in supported && hit!=null && action=="seek" && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
  lastSeek=System.currentTimeMillis()
  seekForward()
  }
- if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && System.currentTimeMillis()-lastHit>15000){
+ if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && action!="ignore" && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
  diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
  val p=getSharedPreferences("skip",MODE_PRIVATE)
