@@ -35,7 +35,7 @@ jobs:
           cp updates/AdDetector.kt project/app/src/main/java/com/tikskip/
           mkdir -p project/app/src/main/res/xml
           cat > project/app/src/main/res/xml/ocr_service.xml <<'EOF'
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged" android:accessibilityFeedbackType="feedbackGeneric" android:canTakeScreenshot="true" android:canPerformGestures="true" android:canRetrieveWindowContent="true" android:notificationTimeout="100"/>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:accessibilityEventTypes="typeWindowStateChanged|typeViewScrolled" android:accessibilityFeedbackType="feedbackGeneric" android:canTakeScreenshot="true" android:canPerformGestures="true" android:canRetrieveWindowContent="true" android:notificationTimeout="100"/>
           EOF
           python3 - <<'PY'
           from pathlib import Path
@@ -65,7 +65,48 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Restore permanent signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tikskip.p12"
+          keytool -list -keystore "$RUNNER_TEMP/tikskip.p12" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('project/app/build.gradle')
+          with p.open('a') as f:
+              f.write("""
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file(System.getenv('RUNNER_TEMP') + '/tikskip.p12')
+                      storePassword System.getenv('KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('KEY_ALIAS')
+                      keyPassword System.getenv('KEY_PASSWORD')
+                      storeType 'PKCS12'
+                  }
+              }
+              defaultConfig {
+                  versionCode 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger()
+              }
+          }
+          """)
+          PY
+
       - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         working-directory: project
         run: gradle assembleDebug -Pandroid.useAndroidX=true
 
