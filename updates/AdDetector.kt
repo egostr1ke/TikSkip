@@ -28,6 +28,17 @@ class AdDetector : AccessibilityService() {
  private val supported=setOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  private fun diag(key:String,value:String){getSharedPreferences("skip",MODE_PRIVATE).edit().putString(key,value).apply()}
  private var busy=false
+ private var videoEpoch=0L
+ private var lastDuration=0
+ private fun durationSeconds(text:String):Int{
+ val m=Regex("""(\d{1,2}:\d{2}(?::\d{2})?)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)""").find(text) ?: return 0
+ val parts=m.groupValues[2].split(":").mapNotNull{it.toIntOrNull()}
+ return if(parts.size in 2..3 && parts.drop(1).all{it<60})parts.fold(0){a,b->a*60+b} else 0
+ }
+ private fun logEvent(message:String){
+ val old=audioPrefs.getString("event_log","").orEmpty()
+ diag("event_log",(java.text.DateFormat.getTimeInstance().format(java.util.Date())+" "+message+"\n"+old).take(3500))
+ }
  private var lastHit=0L
  private var lastSeek=0L
  private var seekCount=0
@@ -95,7 +106,14 @@ class AdDetector : AccessibilityService() {
  blocked=true;diag("ocr_seek","Защита: повтор или лимит перемоток");return
  }
  previousProgress=progress
- val target=(range.current+span*(getSharedPreferences("skip",MODE_PRIVATE).let{it.getInt("seek_tenths",it.getInt("seek_percent",5)*10).coerceIn(10,300)/1000f})).coerceAtMost(range.max)
+ val fallback=audioPrefs.getInt("seek_tenths",audioPrefs.getInt("seek_percent",5)*10).coerceIn(10,300)/1000f
+ val duration=durationSeconds(node.contentDescription?.toString().orEmpty()+" "+node.text?.toString().orEmpty()).takeIf{it>0} ?: lastDuration
+ val secondsMode=audioPrefs.getBoolean("seek_by_seconds",false)
+ val fraction=if(secondsMode && duration>0)audioPrefs.getInt("seek_seconds",5).coerceIn(1,30).toFloat()/duration else fallback
+ val target=(range.current+span*fraction).coerceAtMost(range.max)
+ logEvent(if(secondsMode && duration>0)"Шаг по времени; длительность $duration с" else if(secondsMode)"Длительность неизвестна; запасной шаг %" else "Шаг %")
+ val epoch=videoEpoch
+ val expected=(target-range.min)/span
  val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
  val bounds=android.graphics.Rect()
  node.getBoundsInScreen(bounds)
@@ -107,7 +125,7 @@ class AdDetector : AccessibilityService() {
  val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,150)).build()
  val audioStamp=audioLatencyStart
  val ok=dispatchGesture(gesture,object:GestureResultCallback(){
- override fun onCompleted(g:android.accessibilityservice.GestureDescription?){if(audioStamp>0L)diag("audio_latency",(android.os.SystemClock.elapsedRealtime()-audioStamp).toString()+" мс до завершения жеста");val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
+ override fun onCompleted(g:android.accessibilityservice.GestureDescription?){if(audioStamp>0L)diag("audio_latency",(android.os.SystemClock.elapsedRealtime()-audioStamp).toString()+" мс до завершения жеста");val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; проверка позиции");handler.postDelayed({if(epoch==videoEpoch){val updated=if(node.refresh())node.rangeInfo else null;val actual=updated?.let{if(it.max>it.min)(it.current-it.min)/(it.max-it.min) else -1f} ?: -1f;val confirmed=actual>=expected-0.02f && actual>progress+0.01f;val msg=if(confirmed)"Позиция достигнута (оценка)" else "Перемотка не подтверждена";diag("ocr_seek",msg);logEvent(msg)}},250)}
  override fun onCancelled(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест отменён")}
  },null)
  if(ok) seekCount++
@@ -121,6 +139,7 @@ class AdDetector : AccessibilityService() {
  private val tick=object:Runnable {
  override fun run(){
  val foreground=rootInActiveWindow?.packageName?.toString()
+ if(active && foreground !in supported){videoEpoch++;lastDuration=0;resetSeekGuard()}
  active=foreground in supported
  if(!active || android.os.SystemClock.uptimeMillis()>=maskUntil || !getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) || AdDatabase.action(audioPrefs,"playerok")!="mask") clearMask()
  if(!active || !audioPrefs.getBoolean("enabled",false) || AdDatabase.action(audioPrefs,"playerok")!="mask"){playerLastSeen=0L;playerRect=null}
@@ -129,6 +148,7 @@ class AdDetector : AccessibilityService() {
  diag("ocr_state",if(active) "TikTok активен" else "Ожидание TikTok")
  if(active && mask==null && !busy && Build.VERSION.SDK_INT>=30 && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("ocr",false)){
  busy=true
+ val frameEpoch=videoEpoch
  takeScreenshot(Display.DEFAULT_DISPLAY,mainExecutor,object:TakeScreenshotCallback{
  override fun onFailure(errorCode:Int){diag("ocr_error","Screenshot error: "+errorCode);busy=false}
  override fun onSuccess(result:ScreenshotResult){
@@ -138,6 +158,10 @@ class AdDetector : AccessibilityService() {
  if(bitmap==null){busy=false;return}
  recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
  diag("ocr_error","Нет")
+ val epochAtFrame=frameEpoch
+ if(epochAtFrame!=videoEpoch)return@addOnSuccessListener
+ val detectedDuration=durationSeconds(result.text)
+ if(detectedDuration>0)lastDuration=detectedDuration
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val player=result.textBlocks.flatMap{it.lines}.firstOrNull{it.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
@@ -155,7 +179,7 @@ class AdDetector : AccessibilityService() {
  if(playerNow-playerLastSeen<=audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
  }
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
- val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter")||t.contains("кими")||normalized.contains("kimi"))
+ val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter"))
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val audioAge=android.os.SystemClock.elapsedRealtime()-prefs.getLong("audio_hit_elapsed",-100000L)
  val audioHit=prefs.getBoolean("audio_skip",false) && audioAge in 0L..1200L
@@ -193,6 +217,9 @@ class AdDetector : AccessibilityService() {
  }
  override fun onServiceConnected(){audioPrefs.registerOnSharedPreferenceChangeListener(audioListener);diag("ocr_state","Служба подключена");handler.post(tick)}
  override fun onAccessibilityEvent(event:AccessibilityEvent?){
+ if(event?.eventType==AccessibilityEvent.TYPE_VIEW_SCROLLED && event.packageName?.toString() in supported && kotlin.math.abs(event.scrollDeltaY)>resources.displayMetrics.heightPixels/2){
+ videoEpoch++;lastDuration=0;resetSeekGuard();lastAdSeen=0L;playerRect=null;playerLastSeen=0L;clearMask();audioPrefs.edit().remove("audio_hit_elapsed").apply();logEvent("Вероятная смена ролика")
+ }
  if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED){
  val pkg=event.packageName?.toString().orEmpty()
  if(pkg in supported) diag("ocr_last_tiktok",pkg)
