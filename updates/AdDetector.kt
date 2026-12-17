@@ -81,7 +81,8 @@ class AdDetector : AccessibilityService() {
  }
  }
  diag("player_visual",(best*100).toInt().toString()+"%")
- return if(best>=0.68f)found else null
+ val threshold=audioPrefs.getInt("visual_threshold",68).coerceIn(55,90)/100f
+ return if(best>=threshold-(if(playerRect!=null)0.10f else 0f))found else null
  }
  private var mask:android.view.View?=null
  private var maskUntil=0L
@@ -193,6 +194,9 @@ class AdDetector : AccessibilityService() {
  val bitmap=try { Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)?.copy(Bitmap.Config.ARGB_8888,false) } finally { buffer.close() }
  if(bitmap==null){busy=false;return}
  val visual=visualPlayer(bitmap)
+ if(visual!=null && frameEpoch==videoEpoch && rootInActiveWindow?.packageName?.toString() in supported && audioPrefs.getBoolean("enabled",false) && AdDatabase.action(audioPrefs,"playerok")=="mask"){
+ playerLastSeen=android.os.SystemClock.uptimeMillis();playerRect=visual;showMask(visual);diag("player_source","Визуальный детектор")
+ }
  recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
  diag("ocr_error","Нет")
  val epochAtFrame=frameEpoch
@@ -203,9 +207,9 @@ class AdDetector : AccessibilityService() {
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val player=result.textBlocks.flatMap{it.lines}.firstOrNull{line->val b=line.boundingBox; b!=null && b.top>=bitmap.height*0.16f && b.bottom<=bitmap.height*0.90f && line.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
  val playerNow=android.os.SystemClock.uptimeMillis()
- if(player!=null || visual!=null)playerLastSeen=playerNow
+ if(player!=null || visual!=null){playerLastSeen=playerNow;diag("player_source",if(visual!=null)"Визуальный детектор" else "OCR")}
  if(visual!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){playerRect=visual;showMask(visual)}
- if(player!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
+ if(player!=null && visual==null && AdDatabase.action(audioPrefs,"playerok")=="mask" && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
  player.boundingBox?.let{b->
  val padX=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/3)
  val padY=maxOf((12*resources.displayMetrics.density).toInt(),b.height()/2)
@@ -214,7 +218,7 @@ class AdDetector : AccessibilityService() {
  }
  }
  if(player==null && visual==null && playerRect!=null && AdDatabase.action(audioPrefs,"playerok")=="mask" && audioPrefs.getBoolean("enabled",false) && rootInActiveWindow?.packageName?.toString() in supported){
- if(playerNow-playerLastSeen<=audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L+audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
+ if(playerNow-playerLastSeen<=audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L+audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L+1000L){playerRect?.let{showMask(it)}}else{playerRect=null;clearMask();diag("ocr_seek","Playerok: реклама закончилась")}
  }
  val harryVariant=listOf("harrydoter","harryd0ter","harydoter","harrydotcr","harrydotеr","гарридотер").any{t.contains(it)||normalized.contains(it)}
  val codeContext=(t.contains("юзайкод")||t.contains("юзaйкод")) && (normalized.contains("harry")||normalized.contains("doter"))
@@ -250,7 +254,7 @@ class AdDetector : AccessibilityService() {
  }
  })
  }
- handler.postDelayed(this,250)
+ handler.postDelayed(this,200)
  }
  }
  override fun onServiceConnected(){audioPrefs.registerOnSharedPreferenceChangeListener(audioListener);diag("ocr_state","Служба подключена");handler.post(tick)}
