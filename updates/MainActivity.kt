@@ -47,7 +47,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.0",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Тест распознавания интеграций"; setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v2.1 test",12f,muted),24)
  setContentView(scroll)
  root.alpha=0f; root.translationY=dp(12).toFloat(); root.animate().alpha(1f).translationY(0f).setDuration(450).start()
  }
