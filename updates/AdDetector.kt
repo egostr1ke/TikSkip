@@ -20,6 +20,29 @@ class AdDetector : AccessibilityService() {
  private fun diag(key:String,value:String){getSharedPreferences("skip",MODE_PRIVATE).edit().putString(key,value).apply()}
  private var busy=false
  private var lastHit=0L
+ private var lastSeek=0L
+ private fun seekForward(){
+ val root=rootInActiveWindow ?: return
+ if(root.packageName?.toString() !in supported) return
+ val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+ queue.add(root)
+ while(queue.isNotEmpty()){
+ val node=queue.removeFirst()
+ val range=node.rangeInfo
+ val desc=(node.contentDescription?.toString().orEmpty()+" "+node.viewIdResourceName.orEmpty()).lowercase()
+ if(range!=null && node.actionList.any{it.id==android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id} && (desc.contains("seek")||desc.contains("progress")||desc.contains("playback")||desc.contains("воспроизвед")||node.className?.toString()=="android.widget.SeekBar")){
+ val span=range.max-range.min
+ if(span<=0f || range.current>=range.max) continue
+ val target=(range.current+span*0.05f).coerceAtMost(range.max)
+ val args=android.os.Bundle().apply{putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,target)}
+ val ok=node.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,args)
+ diag("ocr_seek",if(ok) "Команда перемотки +5% отправлена" else "TikTok отклонил перемотку")
+ return
+ }
+ for(i in 0 until node.childCount) node.getChild(i)?.let{queue.add(it)}
+ }
+ diag("ocr_seek","Ползунок воспроизведения недоступен")
+ }
  private val tick=object:Runnable {
  override fun run(){
  val foreground=rootInActiveWindow?.packageName?.toString()
@@ -40,6 +63,10 @@ class AdDetector : AccessibilityService() {
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
+ if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>5000){
+ lastSeek=System.currentTimeMillis()
+ seekForward()
+ }
  if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
  diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
