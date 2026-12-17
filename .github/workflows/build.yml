@@ -40,6 +40,12 @@ jobs:
           with p.open('a') as f: f.write('\ndependencies { implementation "com.google.mlkit:text-recognition:16.0.1" }\n')
           PY
 
+      - name: Bundle Comfortaa font and license
+        run: |
+          mkdir -p project/app/src/main/assets
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/comfortaa/Comfortaa%5Bwght%5D.ttf' -o project/app/src/main/assets/Comfortaa.ttf
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/comfortaa/OFL.txt' -o project/app/src/main/assets/Comfortaa-OFL.txt
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
