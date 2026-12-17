@@ -28,7 +28,7 @@ class AudioProbe: Service(){
  val r=AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(maxOf(size,32000)).setAudioPlaybackCaptureConfig(cfg).build()
  recorder=r;r.startRecording();running=true
  Thread{
- val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;var current=0.0;val b=ShortArray(1600);var peak=0;var frames=0;
+ val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;var current=0.0;val b=ShortArray(1600);var peak=0;var frames=0;var processingMs=0.0;
  while(running){
  val n=r.read(b,0,b.size)
  if(n<=0){report("Ошибка чтения: "+n);break}
@@ -39,7 +39,8 @@ class AudioProbe: Service(){
  val prefs=getSharedPreferences("skip",MODE_PRIVATE)
  val fast=prefs.getBoolean("audio_fast",false)
  val threshold=if(fast)0.90 else 0.76
- val score=matcher.accept(b,if(fast)5 else 10);current=score;best=maxOf(best,score)
+ val started=SystemClock.elapsedRealtimeNanos()
+ val score=matcher.accept(b,if(fast)5 else 10);processingMs=(SystemClock.elapsedRealtimeNanos()-started)/1000000.0;current=score;best=maxOf(best,score)
  val adId=matcher.bestId
  val adName=AdDatabase.entries.firstOrNull{it.id==adId}?.name ?: adId
  if(score>=threshold && AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
@@ -75,18 +76,57 @@ private class HarryMatcher {
  private val history=java.util.ArrayDeque<String>()
  private val edges=intArrayOf(8,16,25,40,63,100,160,250,400)
  private val window=DoubleArray(1600){0.5-0.5*kotlin.math.cos(2*Math.PI*it/1599)}
- private val coeff=DoubleArray(400){2*kotlin.math.cos(2*Math.PI*it/1600)}
+ private val fftSize=4096
+ private val re=DoubleArray(fftSize)
+ private val im=DoubleArray(fftSize)
+ private val kr=DoubleArray(fftSize)
+ private val ki=DoubleArray(fftSize)
+ private val cos=DoubleArray(1600){kotlin.math.cos(Math.PI*it*it/1600)}
+ private val sin=DoubleArray(1600){kotlin.math.sin(Math.PI*it*it/1600)}
+ init {
+ for(i in 0 until 1600){kr[i]=cos[i];ki[i]=sin[i];if(i>0){kr[fftSize-i]=cos[i];ki[fftSize-i]=sin[i]}}
+ fft(kr,ki,false)
+ }
+ private fun fft(r:DoubleArray,m:DoubleArray,inverse:Boolean){
+ var j=0
+ for(i in 1 until fftSize){
+ var bit=fftSize shr 1
+ while((j and bit)!=0){j=j xor bit;bit=bit shr 1}
+ j=j xor bit
+ if(i<j){val a=r[i];r[i]=r[j];r[j]=a;val b=m[i];m[i]=m[j];m[j]=b}
+ }
+ var len=2
+ while(len<=fftSize){
+ val angle=(if(inverse)2.0 else -2.0)*Math.PI/len
+ val wr=kotlin.math.cos(angle);val wi=kotlin.math.sin(angle)
+ for(base in 0 until fftSize step len){
+ var u=1.0;var v=0.0
+ for(k in 0 until len/2){
+ val a=base+k;val b=a+len/2
+ val x=r[b]*u-m[b]*v;val y=r[b]*v+m[b]*u
+ r[b]=r[a]-x;m[b]=m[a]-y;r[a]+=x;m[a]+=y
+ val next=u*wr-v*wi;v=u*wi+v*wr;u=next
+ }
+ }
+ len*=2
+ }
+ if(inverse)for(i in r.indices){r[i]/=fftSize.toDouble();m[i]/=fftSize.toDouble()}
+ }
+ private fun spectrum(b:ShortArray):DoubleArray?{
+ re.fill(0.0);im.fill(0.0)
+ var power=0.0
+ for(i in 0 until 1600){val x=b[i]*window[i];power+=x*x;re[i]=x*cos[i];im[i]=-x*sin[i]}
+ if(power<1000000)return null
+ fft(re,im,false)
+ for(i in re.indices){val x=re[i]*kr[i]-im[i]*ki[i];im[i]=re[i]*ki[i]+im[i]*kr[i];re[i]=x}
+ fft(re,im,true)
+ val energy=DoubleArray(8)
+ for(band in 0..7)for(k in edges[band] until edges[band+1])energy[band]+=re[k]*re[k]+im[k]*im[k]
+ return energy
+ }
  fun reset(){history.clear()}
  fun accept(b:ShortArray,frames:Int):Double {
- val x=DoubleArray(1600){b[it]*window[it]}
- if(x.sumOf{it*it}<1000000){history.clear();return 0.0}
- val energy=DoubleArray(8)
- for(k in 8 until 400){
- var a=0.0;var c=0.0
- for(v in x){val z=v+coeff[k]*a-c;c=a;a=z}
- val band=(0..7).first{ k<edges[it+1] }
- energy[band]+=a*a+c*c-coeff[k]*a*c
- }
+ val energy=spectrum(b) ?: run{history.clear();return 0.0}
  val order=(0..7).sortedByDescending{energy[it]}
  history.addLast(""+('A'+order[0])+('A'+order[1]))
  if(history.size>10)history.removeFirst()
