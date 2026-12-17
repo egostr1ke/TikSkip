@@ -44,7 +44,7 @@ class AdDetector : AccessibilityService() {
  val path=android.graphics.Path().apply{moveTo(start,bounds.exactCenterY());lineTo(end,bounds.exactCenterY())}
  val gesture=android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,350)).build()
  val ok=dispatchGesture(gesture,object:GestureResultCallback(){
- override fun onCompleted(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
+ override fun onCompleted(g:android.accessibilityservice.GestureDescription?){val p=getSharedPreferences("skip",MODE_PRIVATE); p.edit().putInt("seek_gestures",p.getInt("seek_gestures",0)+1).apply(); diag("ocr_seek","Жест выполнен; перемотка не подтверждена")}
  override fun onCancelled(g:android.accessibilityservice.GestureDescription?){diag("ocr_seek","Жест отменён")}
  },null)
  if(!ok) diag("ocr_seek","Жест отклонён")
