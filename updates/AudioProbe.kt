@@ -36,6 +36,10 @@ class AudioProbe: Service(){
  frames++
  if(n==b.size){
  val score=matcher.accept(b);current=score;best=maxOf(best,score)
+ val prefs=getSharedPreferences("skip",MODE_PRIVATE)
+ if(score>=0.76 && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
+ prefs.edit().putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
+ }
  if(score>=0.76 && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
  lastNotice=SystemClock.elapsedRealtime()
  try{
@@ -52,7 +56,7 @@ class AudioProbe: Service(){
  }catch(e:Exception){report("Ошибка: "+e.message);stopSelf()}
  return START_NOT_STICKY
  }
- override fun onDestroy(){running=false;try{recorder?.stop()}catch(_:Exception){};try{recorder?.release()}catch(_:Exception){};projection?.stop();super.onDestroy()}
+ override fun onDestroy(){running=false;getSharedPreferences("skip",MODE_PRIVATE).edit().remove("audio_hit_elapsed").apply();try{recorder?.stop()}catch(_:Exception){};try{recorder?.release()}catch(_:Exception){};projection?.stop();super.onDestroy()}
 }
 
 private class HarryMatcher {
