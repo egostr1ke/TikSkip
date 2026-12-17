@@ -43,7 +43,7 @@ class AudioProbe: Service(){
  val score=matcher.accept(b,if(fast)5 else 10);processingMs=(SystemClock.elapsedRealtimeNanos()-started)/1000000.0;current=score;best=maxOf(best,score)
  val adId=matcher.bestId
  val adName=AdDatabase.entries.firstOrNull{it.id==adId}?.name ?: adId
- if(score>=threshold && AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
+ if(score>=threshold && adId=="harrydoter" && AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
  prefs.edit().putString("audio_hit_id",adId).putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
  }
  if(score>=threshold && AdDatabase.action(prefs,adId)!="ignore" && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
