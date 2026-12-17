@@ -18,7 +18,7 @@ class AudioProbe: Service(){
  try{
  val nm=getSystemService(NotificationManager::class.java)
  nm.createNotificationChannel(NotificationChannel("audio_probe","Тест звука",NotificationManager.IMPORTANCE_LOW))
- startForeground(81,Notification.Builder(this,"audio_probe").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: тест внутреннего звука").setContentText("Только измерение уровня, без записи файлов").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+ startForeground(81,Notification.Builder(this,"audio_probe").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: тест внутреннего звука").setContentText("Локальное сравнение аудио, без записи файлов").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
  val p=getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK,consent)
  projection=p
  p.registerCallback(object:MediaProjection.Callback(){override fun onStop(){stopSelf()}},Handler(Looper.getMainLooper()))
@@ -28,19 +28,63 @@ class AudioProbe: Service(){
  val r=AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(maxOf(size,32000)).setAudioPlaybackCaptureConfig(cfg).build()
  recorder=r;r.startRecording();running=true
  Thread{
- val b=ShortArray(1600);var peak=0;var frames=0;val end=SystemClock.elapsedRealtime()+30000
+ val matcher=HarryMatcher();var lastNotice=0L;var best=0.0;val b=ShortArray(1600);var peak=0;var frames=0;val end=SystemClock.elapsedRealtime()+30000
  while(running && SystemClock.elapsedRealtime()<end){
  val n=r.read(b,0,b.size)
  if(n<=0){report("Ошибка чтения: "+n);break}
  for(j in 0 until n)peak=maxOf(peak,kotlin.math.abs(b[j].toInt()))
  frames++
- if(frames%10==0)report("Кадров: "+frames+"; пик: "+peak)
+ if(n==b.size){
+ val score=matcher.accept(b);best=maxOf(best,score)
+ if(score>=0.76 && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
+ lastNotice=SystemClock.elapsedRealtime()
+ try{
+ nm.createNotificationChannel(NotificationChannel("audio_hits","Аудиораспознавание",NotificationManager.IMPORTANCE_HIGH))
+ nm.notify(82,Notification.Builder(this,"audio_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: возможная реклама Harry Doter").setContentText("Аудиосовпадение: "+(score*100).toInt()+"%").build())
+ }catch(_:Exception){}
  }
- if(frames>0)report("Тест завершён. Кадров: "+frames+"; пик: "+peak)
+ }
+ if(frames%10==0)report("Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
+ }
+ if(frames>0)report("Тест завершён. Кадров: "+frames+"; пик: "+peak+"; совпадение: "+(best*100).toInt()+"%")
  stopSelf()
  }.start()
  }catch(e:Exception){report("Ошибка: "+e.message);stopSelf()}
  return START_NOT_STICKY
  }
  override fun onDestroy(){running=false;try{recorder?.stop()}catch(_:Exception){};try{recorder?.release()}catch(_:Exception){};projection?.stop();super.onDestroy()}
+}
+
+private class HarryMatcher {
+ private val refs=listOf(
+ "FEACDEHDDCBDBCDCDBAGACDCBADCEBFHAFBCHGDBEDCDCACADFDCDFDCDCDGDCDCDGDCCDCGCDDCCDDG",
+ "EDABDCHDDBBDDCDEABAHDCDECADAEHFGBABGAHDCDEDCABDCHDDEGHDCDCCDDGDCCDDCCGCDCDCDCD",
+ "ABACDEHGDCBDABDCDBGACADBACDCEBFHAFBAHGDBEDCBCACDDEDCDFDCDCDGDCDCDCDCCDCGCDDCCDCD",
+ "ABABDEHDDBBDADDEABABDCBDCADCEHFGBABGBHDCEDBCABDCDBDEGHDCDCCDDGDCCDDCCGCGCDCDCD")
+ private val history=java.util.ArrayDeque<String>()
+ private val edges=intArrayOf(8,16,25,40,63,100,160,250,400)
+ private val window=DoubleArray(1600){0.5-0.5*kotlin.math.cos(2*Math.PI*it/1599)}
+ private val coeff=DoubleArray(400){2*kotlin.math.cos(2*Math.PI*it/1600)}
+ fun accept(b:ShortArray):Double {
+ val x=DoubleArray(1600){b[it]*window[it]}
+ if(x.sumOf{it*it}<1000000){history.clear();return 0.0}
+ val energy=DoubleArray(8)
+ for(k in 8 until 400){
+ var a=0.0;var c=0.0
+ for(v in x){val z=v+coeff[k]*a-c;c=a;a=z}
+ val band=(0..7).first{ k<edges[it+1] }
+ energy[band]+=a*a+c*c-coeff[k]*a*c
+ }
+ val order=(0..7).sortedByDescending{energy[it]}
+ history.addLast(""+('A'+order[0])+('A'+order[1]))
+ if(history.size>25)history.removeFirst()
+ if(history.size<25)return 0.0
+ val h=history.toList();var best=0.0
+ for(ref in refs)for(start in 0..(ref.length/2-25)){
+ var score=0.0
+ for(j in 0 until 25){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
+ best=maxOf(best,score/25)
+ }
+ return best
+ }
 }
