@@ -21,6 +21,21 @@ class AdDetector : AccessibilityService() {
  private var busy=false
  private var lastHit=0L
  private var lastSeek=0L
+ private var mask:android.view.View?=null
+ private var maskUntil=0L
+ private fun clearMask(){
+ mask?.let{try{getSystemService(android.view.WindowManager::class.java).removeViewImmediate(it)}catch(_:Exception){}}
+ mask=null
+ }
+ private fun showMask(rect:android.graphics.Rect){
+ if(mask!=null)return
+ val wm=getSystemService(android.view.WindowManager::class.java)
+ val v=android.view.View(this).apply{setBackgroundColor(android.graphics.Color.BLACK)}
+ val p=android.view.WindowManager.LayoutParams(rect.width(),rect.height(),android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,android.graphics.PixelFormat.TRANSLUCENT)
+ p.gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
+ p.x=rect.left;p.y=rect.top
+ try{wm.addView(v,p);mask=v;maskUntil=android.os.SystemClock.uptimeMillis()+1500;diag("ocr_seek","Playerok: тест маски")}catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
+ }
  private fun seekForward(){
  val root=rootInActiveWindow ?: return
  if(root.packageName?.toString() !in supported) return
@@ -58,9 +73,10 @@ class AdDetector : AccessibilityService() {
  override fun run(){
  val foreground=rootInActiveWindow?.packageName?.toString()
  active=foreground in supported
+ if(!active || android.os.SystemClock.uptimeMillis()>=maskUntil || !getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)) clearMask()
  if(foreground!=null) diag("ocr_package",foreground)
  diag("ocr_state",if(active) "TikTok активен" else "Ожидание TikTok")
- if(active && !busy && Build.VERSION.SDK_INT>=30 && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("ocr",false)){
+ if(active && mask==null && !busy && Build.VERSION.SDK_INT>=30 && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("ocr",false)){
  busy=true
  takeScreenshot(Display.DEFAULT_DISPLAY,mainExecutor,object:TakeScreenshotCallback{
  override fun onFailure(errorCode:Int){diag("ocr_error","Screenshot error: "+errorCode);busy=false}
@@ -73,6 +89,14 @@ class AdDetector : AccessibilityService() {
  diag("ocr_error","Нет")
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
+ val player=result.textBlocks.flatMap{it.lines}.firstOrNull{it.text.lowercase().replace(Regex("[^a-z]"),"").contains("playerok")}
+ if(player!=null && rootInActiveWindow?.packageName?.toString() in supported && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false)){
+ player.boundingBox?.let{b->
+ val pad=(12*resources.displayMetrics.density).toInt()
+ val rect=android.graphics.Rect((b.left-pad).coerceAtLeast(0),(b.top-pad).coerceAtLeast(0),(b.right+pad).coerceAtMost(bitmap.width),(b.bottom+pad).coerceAtMost(bitmap.height))
+ if(rect.width()>0 && rect.height()>0) showMask(rect)
+ }
+ }
  val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
  lastSeek=System.currentTimeMillis()
@@ -108,6 +132,6 @@ class AdDetector : AccessibilityService() {
  active=pkg in listOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  }
  }
- override fun onInterrupt(){active=false;diag("ocr_state","Служба остановлена")}
- override fun onDestroy(){handler.removeCallbacks(tick);recognizer.close();super.onDestroy()}
+ override fun onInterrupt(){clearMask();active=false;diag("ocr_state","Служба остановлена")}
+ override fun onDestroy(){clearMask();handler.removeCallbacks(tick);recognizer.close();super.onDestroy()}
 }
