@@ -16,11 +16,15 @@ class AdDetector : AccessibilityService() {
  private val handler=Handler(Looper.getMainLooper())
  private val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
  private var active=false
+ private val supported=setOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  private fun diag(key:String,value:String){getSharedPreferences("skip",MODE_PRIVATE).edit().putString(key,value).apply()}
  private var busy=false
  private var lastHit=0L
  private val tick=object:Runnable {
  override fun run(){
+ val foreground=rootInActiveWindow?.packageName?.toString()
+ active=foreground in supported
+ if(foreground!=null) diag("ocr_package",foreground)
  diag("ocr_state",if(active) "TikTok активен" else "Ожидание TikTok")
  if(active && !busy && Build.VERSION.SDK_INT>=30 && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("ocr",false)){
  busy=true
@@ -36,7 +40,7 @@ class AdDetector : AccessibilityService() {
  val t=result.text.lowercase().replace(Regex("[^a-zа-яё0-9]"),"")
  val normalized=t.map{ when(it){ 'а'->'a'; 'е'->'e'; 'о'->'o'; 'с'->'c'; 'р'->'p'; 'х'->'x'; 'к'->'k'; else->it } }.joinToString("")
  val hit=listOf("ggsel","harrydoter","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
- if(active && hit!=null && System.currentTimeMillis()-lastHit>15000){
+ if(rootInActiveWindow?.packageName?.toString() in supported && hit!=null && System.currentTimeMillis()-lastHit>15000){
  lastHit=System.currentTimeMillis()
  diag("ocr_hit",hit+" • "+java.text.DateFormat.getTimeInstance().format(java.util.Date()))
  val p=getSharedPreferences("skip",MODE_PRIVATE)
@@ -54,6 +58,7 @@ class AdDetector : AccessibilityService() {
  override fun onAccessibilityEvent(event:AccessibilityEvent?){
  if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED){
  val pkg=event.packageName?.toString().orEmpty()
+ if(pkg in supported) diag("ocr_last_tiktok",pkg)
  diag("ocr_package",pkg)
  active=pkg in listOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  }
