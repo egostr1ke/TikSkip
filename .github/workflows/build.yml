@@ -50,7 +50,7 @@ jobs:
 
       - name: Build APK
         working-directory: project
-        run: gradle assembleDebug
+        run: gradle assembleDebug -Pandroid.useAndroidX=true
 
       - uses: actions/upload-artifact@v4
         with:
