@@ -40,10 +40,10 @@ class AudioProbe: Service(){
  val fast=prefs.getBoolean("audio_fast",false)
  val threshold=if(fast)0.90 else 0.76
  val score=matcher.accept(b,if(fast)5 else 10);current=score;best=maxOf(best,score)
- if(score>=threshold && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
+ if(score>=threshold && AdDatabase.action(prefs,"harrydoter")=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
  prefs.edit().putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
  }
- if(score>=threshold && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
+ if(score>=threshold && AdDatabase.action(prefs,"harrydoter")!="ignore" && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
  lastNotice=SystemClock.elapsedRealtime()
  try{
  nm.createNotificationChannel(NotificationChannel("audio_hits","Аудиораспознавание",NotificationManager.IMPORTANCE_HIGH))
