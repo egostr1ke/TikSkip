@@ -40,14 +40,16 @@ class AudioProbe: Service(){
  val fast=prefs.getBoolean("audio_fast",false)
  val threshold=if(fast)0.90 else 0.76
  val score=matcher.accept(b,if(fast)5 else 10);current=score;best=maxOf(best,score)
- if(score>=threshold && AdDatabase.action(prefs,"harrydoter")=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
- prefs.edit().putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
+ val adId=matcher.bestId
+ val adName=AdDatabase.entries.firstOrNull{it.id==adId}?.name ?: adId
+ if(score>=threshold && AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false) && prefs.getString("ocr_state","")=="TikTok активен"){
+ prefs.edit().putString("audio_hit_id",adId).putLong("audio_hit_elapsed",SystemClock.elapsedRealtime()).apply()
  }
- if(score>=threshold && AdDatabase.action(prefs,"harrydoter")!="ignore" && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
+ if(score>=threshold && AdDatabase.action(prefs,adId)!="ignore" && (lastNotice==0L || SystemClock.elapsedRealtime()-lastNotice>15000)){
  lastNotice=SystemClock.elapsedRealtime()
  try{
  nm.createNotificationChannel(NotificationChannel("audio_hits","Аудиораспознавание",NotificationManager.IMPORTANCE_HIGH))
- nm.notify(82,Notification.Builder(this,"audio_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: возможная реклама Harry Doter").setContentText("Аудиосовпадение: "+(score*100).toInt()+"%").build())
+ nm.notify(82,Notification.Builder(this,"audio_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: возможная реклама "+adName).setContentText("Аудиосовпадение: "+(score*100).toInt()+"%").build())
  }catch(_:Exception){}
  }
  }
@@ -68,6 +70,8 @@ private class HarryMatcher {
  "EDABDCHDDBBDDCDEABAHDCDECADAEHFGBABGAHDCDEDCABDCHDDEGHDCDCCDDGDCCDDCCGCDCDCDCD",
  "ABACDEHGDCBDABDCDBGACADBACDCEBFHAFBAHGDBEDCBCACDDEDCDFDCDCDGDCDCDCDCCDCGCDDCCDCD",
  "ABABDEHDDBBDADDEABABDCBDCADCEHFGBABGBHDCEDBCABDCDBDEGHDCDCCDDGDCCDDCCGCGCDCDCD")
+ var bestId="harrydoter"
+ private val tasty="DCFCCDABABCHBCCADCFCDEDCAEEAFEEAAEFAACCADFDEAGDCCDCBCACDDEACABCBCB"
  private val history=java.util.ArrayDeque<String>()
  private val edges=intArrayOf(8,16,25,40,63,100,160,250,400)
  private val window=DoubleArray(1600){0.5-0.5*kotlin.math.cos(2*Math.PI*it/1599)}
@@ -88,10 +92,10 @@ private class HarryMatcher {
  if(history.size>10)history.removeFirst()
  if(history.size<frames)return 0.0
  val h=history.toList().takeLast(frames);var best=0.0
- for(ref in refs)for(start in 0..(ref.length/2-frames)){
+ for(ref in refs+listOf(tasty))for(start in 0..(ref.length/2-frames)){
  var score=0.0
  for(j in 0 until frames){val a=ref[2*(start+j)];val c=ref[2*(start+j)+1];val v=h[j];score+=if(v[0]==a && v[1]==c)1.0 else if(v[0]==a)0.65 else if(v[0]==c && v[1]==a)0.55 else 0.0}
- best=maxOf(best,score/frames)
+ if(score/frames>best){best=score/frames;bestId=if(ref==tasty)"tastydrop" else "harrydoter"}
  }
  return best
  }
