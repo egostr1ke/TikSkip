@@ -115,7 +115,7 @@ class AdDetector : AccessibilityService() {
  val hit=if(harryVariant||codeContext) "harrydoter" else listOf("ggsel","skinhouse","dotagod","промокод","promocode").firstOrNull{t.contains(it)||normalized.contains(it)}
  val now=android.os.SystemClock.uptimeMillis()
  if(hit!=null && hit !in listOf("промокод","promocode")){
- if(now-lastAdSeen>8000) resetSeekGuard()
+ if(now-lastAdSeen>getSharedPreferences("skip",MODE_PRIVATE).getInt("guard_seconds",8).coerceIn(1,10)*1000L) resetSeekGuard()
  lastAdSeen=now
  }
  if(!blocked && rootInActiveWindow?.packageName?.toString() in supported && hit!=null && hit !in listOf("промокод","promocode") && getSharedPreferences("skip",MODE_PRIVATE).getBoolean("enabled",false) && System.currentTimeMillis()-lastSeek>2000){
