@@ -86,6 +86,12 @@ internal object AdAuditPolicy {
   if(secondsMode && target>0.98001f)return null
   return target.coerceAtMost(.98f).takeIf{it>progress}
  }
+ /** Audio evidence can only confirm an independently seen brand, in the same clip and near the frame. */
+ fun audioConfirms(visualId:String?,audioId:String,audioEpoch:Long,epoch:Long,
+                  stamp:Long,capturedAt:Long,now:Long,enabled:Boolean):Boolean =
+  enabled && visualId!=null && visualId==audioId && audioEpoch==epoch &&
+  now-stamp in 0L..1_400L && now-capturedAt in 0L..1_500L &&
+  stamp-capturedAt in -1_000L..1_000L
  fun seekEvidence(ids:Set<String>,actions:Map<String,String>,playerShape:Boolean):Set<String> =
   ids.filterTo(mutableSetOf()){actions[it]=="seek" && (it!="playerok" || playerShape)}
  fun confidentPromo(line:String,nearbyPromo:Boolean):Boolean {
@@ -275,8 +281,7 @@ class AdDetector : AccessibilityService() {
  }
  private val lastNotices=mutableMapOf<String,Long>()
  private val seekOccurrences=mutableMapOf<String,AdAuditPolicy.SeekOccurrence>()
- private var lastOcrAt=-1L
- private var recentOcrSeeks=emptySet<String>()
+
  private var lastSeek=0L
  private var seekCount=0
  private var previousProgress=-1f
@@ -455,11 +460,10 @@ class AdDetector : AccessibilityService() {
   }catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски");false}
  }
  private var audioLatencyStart=0L
- private var lastAudioStamp=Long.MIN_VALUE
+
  private val audioPrefs by lazy { getSharedPreferences("skip",MODE_PRIVATE) }
  private val audioListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
  when(key){
-  "audio_hit_elapsed" -> handler.post { handleAudioHit() }
   "enabled", "ocr" -> {
    // SharedPreferences listener runs on main in this process.
    sessionEnabled=audioPrefs.getBoolean("enabled",false)
@@ -468,20 +472,6 @@ class AdDetector : AccessibilityService() {
   }
   "ad_action_playerok" -> { if(AdDatabase.action(audioPrefs,"playerok")!="mask")clearMask() }
  }
- }
- private fun handleAudioHit(){
-  val stamp=audioPrefs.getLong("audio_hit_elapsed",-100000L)
-  val age=SystemClock.elapsedRealtime()-stamp
-  if(stamp==lastAudioStamp || age !in 0L..1200L || audioPrefs.getLong("audio_hit_epoch",-1L)!=videoEpoch ||
-     !audioPrefs.getBoolean("audio_skip",false) || !sessionValid(videoEpoch,sessionWindow))return
-  lastAudioStamp=stamp
-  val id=audioPrefs.getString("audio_hit_id","").orEmpty()
-  if(id=="harrydoter" && AdDatabase.action(audioPrefs,id)=="seek"){
-   seekOccurrences[id]?.seen()
-   val now=SystemClock.elapsedRealtime()
-   if(now-lastOcrAt in 0L..1_200L && recentOcrSeeks.any{it!=id})return
-   requestSeek(id,stamp)
-  }
  }
  private fun guardMs()=audioPrefs.getInt("guard_tenths",audioPrefs.getInt("guard_seconds",8)*10).coerceIn(10,100)*100L
  private fun requestSeek(id:String,audioStamp:Long=0L){
@@ -708,8 +698,8 @@ class AdDetector : AccessibilityService() {
  private fun resetSession(now:Long){
   videoEpoch++
   resetSeekGuard();lastAdSeen=0L;lastSeek=0L
-  seekOccurrences.clear();lastNotices.clear();recentOcrSeeks=emptySet();lastOcrAt=-1L
-  seekInFlight=false;seekTransaction++;lastAudioStamp=Long.MIN_VALUE
+  seekOccurrences.clear();lastNotices.clear()
+  seekInFlight=false;seekTransaction++
   weakId=null;pendingPlayer=null;clearMask();forceDisplayCapture=false
   nextFrameAt=minOf(nextFrameAt,now+400L)
   lastTransitionAt=now
@@ -967,20 +957,26 @@ class AdDetector : AccessibilityService() {
   val playerConfirmed=visualConfirmed || exactPlayer!=null
   val strong=hits.filter{it.first.strong}.map{it.first.id}.toSet()
   val weak=hits.filter{!it.first.strong}.map{it.first.id}.toSet().singleOrNull()
-  val weakConfirmed=weak!=null && weakId==weak && AdAuditPolicy.matchingFrame(weakEpoch,epoch,weakAt,now)
-  if(weak!=null){weakId=weak;weakEpoch=epoch;weakAt=now}
-  val evidence=strong + listOfNotNull(weak.takeIf{weakConfirmed},"playerok".takeIf{playerConfirmed})
   if(now-capturedAt !in 0L..1_500L)return
+  val weakConfirmed=weak!=null && weakId==weak && AdAuditPolicy.matchingFrame(weakEpoch,epoch,weakAt,capturedAt)
+  if(weak!=null){weakId=weak;weakEpoch=epoch;weakAt=capturedAt}
+  val audio=if(weak!=null && audioPrefs.getBoolean("audio_skip",false))audioPrefs.all else emptyMap<String,Any?>()
+  val audioStamp=audio["audio_hit_elapsed"] as? Long ?: -100_000L
+  val backedByAudio=AdAuditPolicy.audioConfirms(weak,audio["audio_hit_id"] as? String ?: "",
+   audio["audio_hit_epoch"] as? Long ?: -1L,epoch,audioStamp,capturedAt,now,audio["audio_skip"]==true)
+  val evidence=strong + listOfNotNull(weak.takeIf{weakConfirmed || backedByAudio},"playerok".takeIf{playerConfirmed})
   val actions=AdDatabase.entries.associate{it.id to AdDatabase.action(audioPrefs,it.id)}
   val rawEvidence=hits.map{it.first.id}.toSet()+listOfNotNull("playerok".takeIf{playerConfirmed})
   for((id,occurrence) in seekOccurrences){
-   if(id in rawEvidence || (id=="harrydoter" && now-audioPrefs.getLong("audio_hit_elapsed",-100_000L) in 0L..1_200L))
-    occurrence.seen()
+   if(id in rawEvidence)occurrence.seen()
    else occurrence.absent(capturedAt,guardMs())
   }
   val seekers=AdAuditPolicy.seekEvidence(evidence,actions,playerShape)
-  recentOcrSeeks=seekers;lastOcrAt=now
-  seekers.singleOrNull()?.let{requestSeek(it)}
+  seekers.singleOrNull()?.let{ id ->
+   val usedAudio=id==weak && backedByAudio && !weakConfirmed && id !in strong
+   if(usedAudio)diag("audio_decision","Звук подтвердил видимую метку "+id)
+   requestSeek(id,if(usedAudio)audioStamp else 0L)
+  }
   for(id in evidence){
    val before=lastNotices[id]
    if(before!=null && now-before<15_000L)continue

@@ -50,7 +50,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Для интеграций включи «Автопропуск», «Распознавание интеграций» и OCR-службу этой версии в специальных возможностях.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.8 Audit 4",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Для интеграций включи «Автопропуск», «Распознавание интеграций» и OCR-службу этой версии в специальных возможностях.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.8 Audit 5",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -102,15 +102,16 @@ class MainActivity: Activity() {
  val journal=label("Журнал событий",15f,pink);add(root,journal,8)
  journal.setOnClickListener{android.app.AlertDialog.Builder(this).setTitle("Журнал TikSkip").setMessage(prefs.getString("event_log","Пока пусто")).setPositiveButton("OK",null).show()}
  val audioSkip=Switch(this).apply{
- text="Автоперемотка по звуку (EXP)";typeface=comfortaa;setTextColor(Color.WHITE)
+ text="Звук подтверждает видимую метку";typeface=comfortaa;setTextColor(Color.WHITE)
  thumbTintList=android.content.res.ColorStateList.valueOf(pink)
  isChecked=prefs.getBoolean("audio_skip",false)
  setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("audio_skip",checked).remove("audio_hit_elapsed").apply()}
  };add(root,audioSkip,12)
+ add(root,label("Один звук не запускает перемотку, даже в быстром режиме.",12f,muted),4)
  add(root,label("Режим аудиораспознавания",15f,pink),12)
  val modes=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
- val standard=RadioButton(this).apply { id=View.generateViewId();text="Стандартный • 1 сек. / 76%";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
- val fast=RadioButton(this).apply { id=View.generateViewId();text="Быстрый • 0,5 сек. / 90%";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
+ val standard=RadioButton(this).apply { id=View.generateViewId();text="Стандартный • окно 1 с + проверка совпадения";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
+ val fast=RadioButton(this).apply { id=View.generateViewId();text="Быстрый • окно 0,5 с + проверка совпадения";typeface=comfortaa;setTextColor(Color.WHITE);buttonTintList=android.content.res.ColorStateList.valueOf(pink) }
  modes.addView(standard);modes.addView(fast)
  modes.check(if(prefs.getBoolean("audio_fast",false))fast.id else standard.id)
  modes.setOnCheckedChangeListener{_,id->prefs.edit().putBoolean("audio_fast",id==fast.id).remove("audio_hit_elapsed").apply()}
@@ -222,6 +223,6 @@ class MainActivity: Activity() {
   diagnostics.text="OCR-служба этой версии: "+(if(ocrOn)"включена" else "выключена")+
    "\nСлужба свайпа системной рекламы: "+(if(swipeOn)"включена" else "выключена")+
    "\nАвтопропуск: "+(if(prefs.getBoolean("enabled",false))"включён" else "выключен")+
-   "\nРаспознавание: "+(if(prefs.getBoolean("ocr",false))"включено" else "выключено")+"\n\n"+listOf("audio_probe" to "Внутренний звук", "audio_latency" to "От совпадения до принятия команды", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_frame_time" to "Кадр и визуальная проверка", "ocr_total_time" to "Кадр и OCR", "player_visual" to "Совпадение Playerok", "player_source" to "Область маски", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek_mode" to "Последний запрос (режим и шаг)", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
+   "\nРаспознавание: "+(if(prefs.getBoolean("ocr",false))"включено" else "выключено")+"\n\n"+listOf("audio_probe" to "Внутренний звук", "audio_decision" to "Звуковое подтверждение", "audio_latency" to "От совпадения до принятия команды", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_frame_time" to "Кадр и визуальная проверка", "ocr_total_time" to "Кадр и OCR", "player_visual" to "Совпадение Playerok", "player_source" to "Область маски", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek_mode" to "Последний запрос (режим и шаг)", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
  override fun onResume(){ super.onResume(); refreshDiagnostics(); count.text=prefs.getInt("count",0).toString(); render(false) }
 }

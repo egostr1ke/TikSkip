@@ -25,7 +25,7 @@ class AudioProbe: Service(){
  try{
  val nm=getSystemService(NotificationManager::class.java)
  nm.createNotificationChannel(NotificationChannel("audio_probe","Аудиораспознавание",NotificationManager.IMPORTANCE_LOW))
- nm.createNotificationChannel(NotificationChannel("audio_hits","Аудиораспознавание",NotificationManager.IMPORTANCE_HIGH))
+ nm.createNotificationChannel(NotificationChannel("audio_hits_quiet","Аудиораспознавание (без всплытия)",NotificationManager.IMPORTANCE_LOW))
  startForeground(81,Notification.Builder(this,"audio_probe").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: аудиораспознавание включено").setContentText("Локальное сравнение аудио, без записи файлов").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
  val p=getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK,consent)
  projection=p
@@ -44,6 +44,7 @@ class AudioProbe: Service(){
  val matcher=HarryMatcher()
  val frames=AudioFrames()
  val latch=AudioHitLatch()
+ val alignment=AudioAlignment()
  var lastNotice=0L
  var analyzed=0
  var current=0.0
@@ -57,7 +58,7 @@ class AudioProbe: Service(){
  val before=sessionEpoch()
  val mode=prefs.getBoolean("audio_fast",false)
  if(before!=session || mode!=fast){
- session=before;fast=mode;frames.reset();matcher.reset();latch.reset();current=0.0
+ session=before;fast=mode;frames.reset();matcher.reset();latch.reset();alignment.reset();current=0.0
  }
  val n=if(before==null) r.read(discarded,0,discarded.size,AudioRecord.READ_BLOCKING)
  else r.read(frames.buffer,frames.used,frames.remaining,AudioRecord.READ_BLOCKING)
@@ -66,29 +67,32 @@ class AudioProbe: Service(){
  if(n==0){Thread.sleep(10);continue}
  if(before==null)continue
  if(sessionEpoch()!=before || prefs.getBoolean("audio_fast",false)!=fast){
- session=null;frames.reset();matcher.reset();latch.reset();continue
+ session=null;frames.reset();matcher.reset();latch.reset();alignment.reset();continue
  }
  if(!frames.advance(n))continue
- val threshold=if(fast)0.90 else 0.76
- val score=matcher.accept(frames.buffer,if(fast)5 else 10)
+ val count=if(fast)5 else 10
+ val score=matcher.accept(frames.buffer,count)
  frames.reset()
  current=score;best=maxOf(best,score);analyzed++
  val adId=matcher.bestId
  val now=SystemClock.elapsedRealtime()
- if(latch.accept(score>=threshold && adId=="harrydoter")){
- synchronized(hitLock){
+ val stable=alignment.accept(matcher.bestMatch,count)
+ val newEvidence=latch.accept(stable)
+ if(stable && adId=="harrydoter")synchronized(hitLock){
+ // Refresh corroboration while the same waveform stays aligned; no UI command is issued here.
+ val last=prefs.getLong("audio_hit_elapsed",-100_000L)
  if(running && sessionEpoch()==before && prefs.getBoolean("audio_fast",false)==fast &&
- AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false)){
- prefs.edit().putString("audio_hit_id",adId).putLong("audio_hit_epoch",before).putLong("audio_hit_elapsed",now).apply()
+    AdDatabase.action(prefs,adId)=="seek" && prefs.getBoolean("audio_skip",false) &&
+    (newEvidence || now-last>=300L)){
+  prefs.edit().putString("audio_hit_id",adId).putLong("audio_hit_epoch",before).putLong("audio_hit_elapsed",now).apply()
  }
  }
- }
- if(score>=threshold && running && sessionEpoch()==before && AdDatabase.action(prefs,adId)!="ignore" &&
+ if(newEvidence && running && sessionEpoch()==before && AdDatabase.action(prefs,adId)=="notify" &&
  (lastNotice==0L || now-lastNotice>15000)){
  lastNotice=now
  val adName=AdDatabase.entries.firstOrNull{it.id==adId}?.name ?: adId
  try{
- nm.notify(82,Notification.Builder(this,"audio_hits").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: возможная реклама "+adName).setContentText("Аудиосходство: "+(score*100).toInt()+"%").build())
+ nm.notify(82,Notification.Builder(this,"audio_hits_quiet").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("TikSkip: звук похож на "+adName).setContentText("Аудиосходство: "+(score*100).toInt()+"%").build())
  }catch(_:Exception){}
  }
  if(analyzed%10==0)report("Кадров: "+analyzed+"; сейчас: "+(current*100).toInt()+"%; максимум: "+(best*100).toInt()+"%")
@@ -132,6 +136,26 @@ internal class AudioHitLatch {
  }
 }
 
+internal data class AudioMatch(val reference:Int,val offset:Int,val score:Double,val exact:Int,val distinctExact:Int)
+
+internal class AudioAlignment {
+ private var previous:AudioMatch?=null
+ private var chain=0
+ fun reset(){previous=null;chain=0}
+ fun accept(match:AudioMatch?,frames:Int):Boolean {
+  val minExact=when(frames){5->4;10->7;else->Int.MAX_VALUE}
+  val threshold=if(frames==5).90 else .76
+  if(match==null || !match.score.isFinite() || match.score<threshold || match.exact<minExact ||
+     match.distinctExact<3 || match.reference<0 || match.offset<0){
+   reset();return false
+  }
+  val prev=previous
+  chain=if(prev!=null && prev.reference==match.reference && match.offset==prev.offset+1)chain+1 else 1
+  previous=match
+  return chain>=3
+ }
+}
+
 internal class HarryMatcher {
  private val refs=listOf(
  "FEACDEHDDCBDBCDCDBAGACDCBADCEBFHAFBCHGDBEDCDCACADFDCDFDCDCDGDCDCDGDCCDCGCDDCCDDG",
@@ -139,6 +163,8 @@ internal class HarryMatcher {
  "ABACDEHGDCBDABDCDBGACADBACDCEBFHAFBAHGDBEDCBCACDDEDCDFDCDCDGDCDCDCDCCDCGCDDCCDCD",
  "ABABDEHDDBBDADDEABABDCBDCADCEHFGBABGBHDCEDBCABDCDBDEGHDCDCCDDGDCCDDCCGCGCDCDCD")
  var bestId="harrydoter"
+ var bestMatch:AudioMatch?=null
+  private set
  private val tasty="DCFCCDABABCHBCCADCFCDEDCAEEAFEEAAEFAACCADFDEAGDCCDCBCACDDEACABCBCB"
  private val history=IntArray(10)
  private var size=0
@@ -195,9 +221,11 @@ internal class HarryMatcher {
  for(band in 0..7)for(k in edges[band] until edges[band+1])energy[band]+=re[k]*re[k]+im[k]*im[k]
  return energy
  }
- fun reset(){size=0;next=0}
+ fun reset(){size=0;next=0;bestMatch=null}
  fun accept(b:ShortArray,frames:Int):Double {
  require(frames in 1..history.size)
+ val previousMatch=bestMatch
+ bestMatch=null
  val energy=spectrum(b) ?: run{reset();return 0.0}
  var first=0
  var second=-1
@@ -212,15 +240,29 @@ internal class HarryMatcher {
  val head=(next+history.size-frames)%history.size
  if((1 until frames).all{history[(head+it)%history.size]==history[head]})return 0.0
  var best=0.0
+ var refIndex=-1
+ var offset=-1
+ var exactBest=0
+ var distinctBest=0
  for((id,ref) in encoded.withIndex())for(start in 0..(ref.size-frames)){
  var score=0.0
+ var exact=0
+ var exactPairs=0L
  for(j in 0 until frames){
  val pair=ref[start+j];val observed=history[(head+j)%history.size]
+ if(observed==pair){exact++;exactPairs=exactPairs or (1L shl observed)}
  score+=if(observed==pair)1.0 else if(observed/8==pair/8)0.65 else if(observed/8==pair%8 && observed%8==pair/8)0.55 else 0.0
  }
  val average=score/frames
- if(average>best){best=average;bestId=if(id==encoded.lastIndex)"tastydrop" else "harrydoter"}
+ // Preserve the public winner across brands; within the same brand prefer a tied advancing match.
+ val tiedContinuation=average==best && best>0 && previousMatch?.reference==id &&
+  start==previousMatch.offset+1 && (refIndex==encoded.lastIndex)==(id==encoded.lastIndex)
+ if(average>best || tiedContinuation){
+  best=average;refIndex=id;offset=start;exactBest=exact;distinctBest=java.lang.Long.bitCount(exactPairs)
+  bestId=if(id==encoded.lastIndex)"tastydrop" else "harrydoter"
  }
+ }
+ if(refIndex>=0)bestMatch=AudioMatch(refIndex,offset,best,exactBest,distinctBest)
  return best
  }
 }

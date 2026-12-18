@@ -66,6 +66,38 @@ fun main() {
         check(matcher.accept(pairTone(reference[count - 1]), count) == 0.0)
     }
 
+    val longer = "FEACDEHDDCBDBCDCDBAGACDCBADCEB".chunked(2)
+    for (count in listOf(5, 10)) {
+        val matcher=HarryMatcher()
+        val alignment=AudioAlignment()
+        val hitFrames=longer.mapIndexedNotNull { index,pair ->
+            matcher.accept(pairTone(pair),count)
+            index.takeIf { alignment.accept(matcher.bestMatch,count) }
+        }
+        check(hitFrames.first()==count+1) { "Aligned reference failed for window $count: $hitFrames" }
+        matcher.reset()
+        check(matcher.bestMatch==null)
+    }
+    val aligned = AudioAlignment()
+    fun match(at:Int, id:Int=0, exact:Int=8, distinct:Int=4, score:Double=.86) =
+        AudioMatch(id,at,score,exact,distinct)
+    check(!aligned.accept(match(1, exact=6),10))
+    check(!aligned.accept(match(2, exact=6),10))
+    check(!aligned.accept(match(3, exact=6),10))
+    check(!aligned.accept(match(0,distinct=2),10))
+    check(!aligned.accept(match(1),10))
+    check(!aligned.accept(match(1),10)) // high score at same offset is not playback progression
+    check(!aligned.accept(match(2,id=1),10))
+    check(!aligned.accept(match(3,id=1),10))
+    check(aligned.accept(match(4,id=1),10))
+    check(!aligned.accept(null,10))
+    check(!aligned.accept(match(5,id=1),10))
+    check(!aligned.accept(match(8,id=1),10)) // different alignment resets streak
+    check(!aligned.accept(match(9,id=1),10))
+    check(aligned.accept(match(10,id=1),10))
+    aligned.reset()
+    check(!aligned.accept(match(11,id=1),10))
+
     val assembler = AudioFrames()
     val pcm = pairTone("CD")
     pcm.copyInto(assembler.buffer, endIndex = 800)
@@ -86,5 +118,5 @@ fun main() {
     check(latch.accept(true))
     latch.reset()
     check(latch.accept(true))
-    println("AudioProbe host checks passed (stationary rejection, reference match, reset, partial PCM, hit latch, and 4096 differential comparisons).")
+    println("AudioProbe host checks passed (stationary rejection, reference match, reset, partial PCM, hit latch, aligned evidence, and 4096 differential comparisons).")
 }
