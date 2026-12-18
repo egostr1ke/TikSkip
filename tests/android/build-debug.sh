@@ -17,7 +17,7 @@ cat > "$tmp/app/src/main/res/xml/ocr_service.xml" <<'XML'
 XML
 python3 - "$tmp" <<'PY'
 from pathlib import Path
-import sys
+import os,sys
 root=Path(sys.argv[1])
 p=root/'app/src/main/AndroidManifest.xml'
 s=p.read_text()
@@ -27,6 +27,11 @@ s=s.replace('</application>', '<service android:name=".AudioProbe" android:expor
 p.write_text(s)
 p=root/'app/build.gradle'
 p.write_text(p.read_text().replace("versionCode 1; versionName '1.0'","versionCode 2; versionName '2.0'")+"\ndependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }\n")
+if os.environ.get('TIKSKIP_AUDIT_SIDE_BY_SIDE') == '1':
+    manifest=root/'app/src/main/AndroidManifest.xml'
+    manifest.write_text(manifest.read_text().replace('android:label="TikSkip"', 'android:label="TikSkip Audit 2"').replace('android:label="TikSkip OCR"', 'android:label="TikSkip Audit 2 OCR"'))
+    with p.open('a') as f:
+        f.write("android { buildTypes { debug { applicationIdSuffix '.audit2' } } }\n")
 PY
 font="https://raw.githubusercontent.com/google/fonts/main/ofl/comfortaa"
 curl -fLsS "$font/Comfortaa%5Bwght%5D.ttf" -o "$tmp/app/src/main/assets/Comfortaa.ttf"

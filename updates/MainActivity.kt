@@ -34,7 +34,7 @@ class MainActivity: Activity() {
  window.statusBarColor=Color.rgb(8,8,11); window.navigationBarColor=window.statusBarColor
  val scroll=ScrollView(this).apply { setBackgroundColor(Color.rgb(8,8,11)); clipToPadding=false; fitsSystemWindows=true }
  val root=column().apply { setPadding(dp(24),dp(40),dp(24),dp(32)) }; scroll.addView(root)
- add(root,label("tikskip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
+ add(root,label("TikSkip ♡",36f,pink),0); add(root,label("Меньше рекламы, больше радости ♡",15f,muted),4)
  val stats=card(); add(root,stats,28); add(stats,label("СТАТИСТИКА",12f,muted),0)
  count=label("0",64f,pink); add(stats,count,8); add(stats,label("Пропущено рекламных роликов",16f),0)
  add(stats,label("Больше времени на любимые видео",12f,muted),14); add(stats,label("Выполненные жесты: "+prefs.getInt("seek_gestures",0),13f,pink),8)
@@ -50,7 +50,7 @@ class MainActivity: Activity() {
  track.setOnClickListener { val next=!prefs.getBoolean("enabled",false); prefs.edit().putBoolean("enabled",next).apply(); track.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); render(true) }
  controls.addView(row); render(false)
  val button=label("Настроить разрешения",16f,Color.rgb(33,19,35)).apply { background=bg(pink,18); setPadding(dp(12),dp(18),dp(12),dp(18)); setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
- add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Включи службу TikSkip OCR в специальных возможностях. При обнаружении появится уведомление.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.8 EXP • Database",12f,muted),24)
+ add(root,button,24); val ocr=Switch(this).apply { text="Распознавание интеграций"; typeface=comfortaa; thumbTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(pink,muted)); trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(Color.rgb(130,70,105),Color.rgb(65,55,70))); setTextColor(Color.WHITE); isChecked=prefs.getBoolean("ocr",false); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("ocr",checked).apply() } }; add(root,ocr,16); add(root,label("Для интеграций включи «Автопропуск», «Распознавание интеграций» и OCR-службу этой версии в специальных возможностях.",13f,muted),8); add(root,label("Обработка локально • Только явные рекламные метки",13f,muted),16); add(root,label("TikSkip • v0.2.8 Audit 2",12f,muted),24)
  prefs.edit().remove("ocr_text").apply(); val test=label("Проверить уведомление",15f,pink); test.setPadding(0,dp(12),0,dp(12)); test.setOnClickListener{testNotification()}; add(root,test,12); val debug=card(); add(root,debug,16); add(debug,label("Диагностика OCR",18f,pink),0)
  diagnostics=label("",13f,muted); diagnostics.gravity=Gravity.START; add(debug,diagnostics,12)
  val refresh=label("Обновить данные",15f,pink); refresh.setPadding(0,dp(12),0,dp(12)); refresh.setOnClickListener{refreshDiagnostics()}; add(debug,refresh,8)
@@ -91,7 +91,7 @@ class MainActivity: Activity() {
  val secondsSlider=SeekBar(this).apply{max=29;progress=prefs.getInt("seek_seconds",5).coerceIn(1,30)-1;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
  secondsSlider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){secondsLabel.text="Шаг: "+(value+1)+" с";if(fromUser)prefs.edit().putInt("seek_seconds",value+1).apply()};override fun onStartTrackingTouch(bar:SeekBar?){};override fun onStopTrackingTouch(bar:SeekBar?) {}})
  add(root,secondsSlider,4)
- val fallbackLabel=label("Если длительность неизвестна, перемотка в секундах пропускается.",12f,muted);add(root,fallbackLabel,4)
+ val fallbackLabel=label("Если плеер не отдаёт длительность, применяется сохранённый шаг в процентах.",12f,muted);add(root,fallbackLabel,4)
  fun renderSeekMode(seconds:Boolean){
  for(v in listOf(seekLabel,seekSlider))v.visibility=if(seconds)View.GONE else View.VISIBLE
  for(v in listOf(secondsLabel,secondsSlider,fallbackLabel))v.visibility=if(seconds)View.VISIBLE else View.GONE
@@ -151,8 +151,8 @@ class MainActivity: Activity() {
  val source=label("Последний источник: "+prefs.getString("player_source","Нет")+" • "+prefs.getString("player_visual","—"),12f,muted);add(c,source,4)
  source.setOnClickListener{source.text="Последний источник: "+prefs.getString("player_source","Нет")+" • "+prefs.getString("player_visual","—")}
  
- val duration=label("Удержание маски: "+prefs.getInt("mask_seconds",3)+" с",13f,muted);add(c,duration,8)
- val slider=SeekBar(this).apply{max=9;progress=prefs.getInt("mask_seconds",3).coerceIn(1,10)-1;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
+ val duration=label("Удержание маски: "+prefs.getInt("mask_seconds",if(android.os.Build.VERSION.SDK_INT<34)8 else 3)+" с",13f,muted);add(c,duration,8)
+ val slider=SeekBar(this).apply{max=9;progress=prefs.getInt("mask_seconds",if(android.os.Build.VERSION.SDK_INT<34)8 else 3).coerceIn(1,10)-1;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
  slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){duration.text="Удержание маски: "+(value+1)+" с";if(fromUser)prefs.edit().putInt("mask_seconds",value+1).apply()};override fun onStartTrackingTouch(bar:SeekBar?){};override fun onStopTrackingTouch(bar:SeekBar?) {}});add(c,slider,4)
  val endLabel=label("Подтверждение окончания: "+prefs.getInt("ad_end_tenths",10)/10f+" с",13f,muted);add(c,endLabel,8)
  val endSlider=SeekBar(this).apply{max=17;progress=prefs.getInt("ad_end_tenths",10).coerceIn(3,20)-3;progressTintList=android.content.res.ColorStateList.valueOf(pink);thumbTintList=android.content.res.ColorStateList.valueOf(pink)}
@@ -213,6 +213,15 @@ class MainActivity: Activity() {
  }
  if(!nm.areNotificationsEnabled()) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
  }
- private fun refreshDiagnostics(){ diagnostics.text=listOf("audio_probe" to "Внутренний звук", "audio_latency" to "От совпадения до принятия команды", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
+ private fun refreshDiagnostics(){
+  val manager=getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+  val enabledServices=manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+   .mapNotNull{it.resolveInfo?.serviceInfo}.filter{it.packageName==packageName}.map{it.name}.toSet()
+  val ocrOn=AdDetector::class.java.name in enabledServices
+  val swipeOn=SkipService::class.java.name in enabledServices
+  diagnostics.text="OCR-служба этой версии: "+(if(ocrOn)"включена" else "выключена")+
+   "\nСлужба свайпа системной рекламы: "+(if(swipeOn)"включена" else "выключена")+
+   "\nАвтопропуск: "+(if(prefs.getBoolean("enabled",false))"включён" else "выключен")+
+   "\nРаспознавание: "+(if(prefs.getBoolean("ocr",false))"включено" else "выключено")+"\n\n"+listOf("audio_probe" to "Внутренний звук", "audio_latency" to "От совпадения до принятия команды", "ocr_state" to "Состояние", "ocr_package" to "Приложение", "ocr_frame" to "Последний кадр", "ocr_frame_time" to "Кадр и визуальная проверка", "ocr_total_time" to "Кадр и OCR", "player_visual" to "Совпадение Playerok", "player_source" to "Область маски", "ocr_error" to "Ошибка", "ocr_hit" to "Последняя рекламная метка", "ocr_seek" to "Перемотка").joinToString("\n\n"){(key,title)->title+": "+prefs.getString(key,"—")}+"\n\nОбнаружено: "+prefs.getInt("detected",0) }
  override fun onResume(){ super.onResume(); refreshDiagnostics(); count.text=prefs.getInt("count",0).toString(); render(false) }
 }

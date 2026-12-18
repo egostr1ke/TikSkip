@@ -45,8 +45,54 @@ internal object AdAuditPolicy {
   val h=weakHarry.any{it in terms}; val t=weakTasty.any{it in terms}
   return if(h==t) null else Hit(if(h) "harrydoter" else "tastydrop",false)
  }
+ fun stackedHit(first:String,second:String,spatiallyAdjacent:Boolean):Hit?{
+  if(!spatiallyAdjacent)return null
+  val a=first.lowercase(java.util.Locale.ROOT).replace(nonWord," ").trim()
+  val b=second.lowercase(java.util.Locale.ROOT).replace(nonWord," ").trim()
+  return when(a to b){
+   ("harry" to "doter"),("гарри" to "дотер")->Hit("harrydoter",false)
+   ("tasty" to "drop")->Hit("tastydrop",false)
+   else -> null
+  }
+ }
  fun nextCapture(now:Long, busy:Boolean, enabled:Boolean, active:Boolean, legacyMasked:Boolean, due:Long) =
   enabled && active && !busy && !legacyMasked && now>=due
+ fun seekStep(secondsMode:Boolean, seconds:Int, duration:Int?, percentTenths:Int):Float =
+  if(secondsMode && duration!=null && duration>0) seconds.coerceIn(1,30).toFloat()/duration
+  else percentTenths.coerceIn(10,300)/1000f
+ fun seekGestureAllowed(semanticAccepted:Boolean, sameTrack:Boolean, drift:Float):Boolean =
+  !semanticAccepted && sameTrack && drift.isFinite() && kotlin.math.abs(drift)<=0.01f
+ data class Box(val left:Int,val top:Int,val right:Int,val bottom:Int) {
+  val width get()=right-left
+  val height get()=bottom-top
+ }
+ fun mapBox(box:Box, width:Int,height:Int,dest:Box):Box? {
+  if(width<=0 || height<=0 || dest.width<=0 || dest.height<=0 || box.width<=0 || box.height<=0)return null
+  val sx=dest.width.toDouble()/width
+  val sy=dest.height.toDouble()/height
+  if(kotlin.math.abs(sx/sy-1.0)>0.08)return null
+  return Box(
+   dest.left+kotlin.math.floor(box.left.coerceIn(0,width)*sx).toInt(),
+   dest.top+kotlin.math.floor(box.top.coerceIn(0,height)*sy).toInt(),
+   dest.left+kotlin.math.ceil(box.right.coerceIn(0,width)*sx).toInt(),
+   dest.top+kotlin.math.ceil(box.bottom.coerceIn(0,height)*sy).toInt()
+  ).takeIf{it.width>0 && it.height>0}
+ }
+ enum class MaskChange { ADD, KEEP, REPLACE, IGNORE }
+ fun maskChange(existing:Boolean, oldVisual:Boolean, newVisual:Boolean, overlapping:Boolean, moved:Boolean):MaskChange =
+  when{
+   !existing -> MaskChange.ADD
+   oldVisual && !newVisual -> if(overlapping) MaskChange.KEEP else MaskChange.IGNORE
+   !oldVisual && newVisual -> MaskChange.REPLACE
+   overlapping && moved && newVisual -> MaskChange.REPLACE
+   overlapping -> MaskChange.KEEP
+   else -> MaskChange.IGNORE
+  }
+ fun playerAcquire(score:Int,previous:Int,threshold:Int,sameGeometry:Boolean):Boolean =
+  sameGeometry && minOf(score,previous)>=threshold-5 &&
+   (maxOf(score,previous)>=threshold || minOf(score,previous)>=threshold-2)
+ fun captureGap(playerVisual:Boolean, recentTransition:Boolean, masked:Boolean):Long =
+  if(playerVisual || recentTransition || masked) 400L else 550L
  fun seekConfirmed(progress:Float, target:Float, actual:Float, duration:Int?, elapsed:Float, quantum:Float):Boolean{
   if(duration==null || duration<=0 || !actual.isFinite() || actual !in 0f..1f || elapsed !in 0f..2f)return false
   val passive=elapsed*4f/duration // conservative assumption; a device can still exceed it
@@ -75,8 +121,9 @@ class AdDetector : AccessibilityService() {
  private var weakEpoch=-1L
  private var pendingPlayer:Rect?=null
  private var pendingPlayerAt=0L
+ private var pendingPlayerScore=0
  private var pendingPlayerEpoch=-1L
- private var legacyMaskShownEpoch=-1L
+ private var forceDisplayCapture=false
  private val supported=setOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.aweme")
  private fun diag(key:String,value:String){if(audioPrefs.getString(key,null)!=value)audioPrefs.edit().putString(key,value).apply()}
  private var busy=false
@@ -100,70 +147,111 @@ class AdDetector : AccessibilityService() {
 "...........................W...BB...........BBW...BB........BW...WW..WB.......BWWWWWWW..PP........B.W..WW.PPP..........WW.WW.PPPP......WWW....WWWPP.......WW.BBB...WPW........WW.BB..WWW............................................")
  private val visualScales=floatArrayOf(0.9f,1f,1.1f)
  private val visualOffsets=floatArrayOf(-0.06f,-0.03f,0f,0.03f,0.06f)
- private fun visualPlayer(bitmap:Bitmap, threshold:Float):Pair<Rect?,Int>{
- val hsv=FloatArray(3)
- var best=0f
- var found:Rect?=null
- val small=Bitmap.createBitmap(19,12,Bitmap.Config.ARGB_8888)
- try {
- val canvas=android.graphics.Canvas(small)
- val target=Rect(0,0,19,12)
- val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
- val colors=IntArray(228)
- val chars=CharArray(228)
- for(scale in visualScales)for(dy in visualOffsets){
- val w=(bitmap.width*380f/576*scale).toInt()
- val h=(bitmap.width*230f/576*scale).toInt()
- val x=(bitmap.width-w)/2
- val y=(bitmap.height*(225f/1024+dy)-h/2).toInt()
- if(w<=0 || h<=0 || x<0 || y<0 || x+w>bitmap.width || y+h>bitmap.height)continue
- val region=Rect(x,y,x+w,y+h)
- canvas.drawBitmap(bitmap,region,target,paint)
- small.getPixels(colors,0,19,0,0,19,12)
- for(i in chars.indices){
- android.graphics.Color.colorToHSV(colors[i],hsv)
- val hu=hsv[0]/2;val sat=hsv[1]*255;val v=hsv[2]*255
- chars[i]=when{v>165 && sat<65->'W';sat>85 && hu>=80 && hu<135 && v>85->'B';sat>85 && hu>=135 && hu<175 && v>85->'P';sat>90 && hu>=8 && hu<35 && v>100->'Y';else->'.'}
- }
- for(ref in playerTemplates){
- if(ref.length!=228)continue
- var count=0;var hits=0
- for(i in chars.indices)if(ref[i]!='.'){count++;if(chars[i]==ref[i])hits++}
- val score=hits.toFloat()/count.coerceAtLeast(1)
- if(score>best){best=score;found=region}
- }
- }
- return Pair(found.takeIf{best>=threshold},(best*100).toInt())
- } finally {small.recycle()}
+ private data class VisualResult(val box:Rect?,val score:Int,val near:Rect?,val nearScore:Int)
+ private fun visualPlayer(bitmap:Bitmap,threshold:Float,previous:Rect?):VisualResult{
+  val hsv=FloatArray(3)
+  var best=0f
+  var found:Rect?=null
+  var nearBest=0f
+  var near:Rect?=null
+  // Sample a 4×4 grid in each cell before HSV classification. This reduces pixel-phase
+  // instability on the thin lettering and outlines when TikTok rescales the same asset.
+  val sample=4
+  val gridW=19*sample
+  val gridH=12*sample
+  val small=Bitmap.createBitmap(gridW,gridH,Bitmap.Config.ARGB_8888)
+  try {
+   val canvas=android.graphics.Canvas(small)
+   val target=Rect(0,0,gridW,gridH)
+   val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+   val colors=IntArray(gridW*gridH)
+   val chars=CharArray(228)
+   val tested=mutableSetOf<Rect>()
+   fun candidate(region:Rect){
+    if(region.width()<=0 || region.height()<=0 || region.left<0 || region.top<0 ||
+      region.right>bitmap.width || region.bottom>bitmap.height || !tested.add(region))return
+    canvas.drawBitmap(bitmap,region,target,paint)
+    small.getPixels(colors,0,gridW,0,0,gridW,gridH)
+    for(i in chars.indices){
+     val x=i%19*sample;val y=i/19*sample
+     var r=0;var g=0;var b=0
+     for(dy in 0 until sample)for(dx in 0 until sample){
+      val c=colors[(y+dy)*gridW+x+dx]
+      r+=(c ushr 16) and 255;g+=(c ushr 8) and 255;b+=c and 255
+     }
+     val n=sample*sample
+     android.graphics.Color.RGBToHSV((r+n/2)/n,(g+n/2)/n,(b+n/2)/n,hsv)
+     val hu=hsv[0]/2;val sat=hsv[1]*255;val v=hsv[2]*255
+     chars[i]=when{v>165 && sat<65->'W';sat>85 && hu>=80 && hu<135 && v>85->'B';sat>85 && hu>=135 && hu<175 && v>85->'P';sat>90 && hu>=8 && hu<35 && v>100->'Y';else->'.'}
+    }
+    for(ref in playerTemplates){
+     if(ref.length!=228)continue
+     var count=0;var hits=0
+     for(i in chars.indices)if(ref[i]!='.'){count++;if(chars[i]==ref[i])hits++}
+     val score=hits.toFloat()/count.coerceAtLeast(1)
+     if(score>best){best=score;found=region}
+     if(previous!=null && score>nearBest && similar(previous,region)){nearBest=score;near=region}
+    }
+   }
+   fun at(scale:Float,cx:Float,cy:Float){
+    val w=(bitmap.width*380f/576*scale).toInt()
+    val h=(bitmap.width*230f/576*scale).toInt()
+    val x=(bitmap.width*cx-w/2f).toInt()
+    val y=(bitmap.height*cy-h/2f).toInt()
+    candidate(Rect(x,y,x+w,y+h))
+   }
+   previous?.let(::candidate)
+   for(scale in visualScales)for(dy in visualOffsets)at(scale,0.5f,225f/1024+dy)
+   // Real screen recordings place the artwork higher than the raw clip, and can be narrower.
+   if(best<threshold || (previous!=null && nearBest<threshold-0.10f)){
+    for(cx in floatArrayOf(0.5f,0.45f,0.55f))
+     for(scale in floatArrayOf(0.8f,0.9f,1f,1.1f))
+      for(cy in floatArrayOf(0.14f,0.165f,0.19f,0.215f,0.24f,0.265f))at(scale,cx,cy)
+   }
+   return VisualResult(found,kotlin.math.round(best*100).toInt(),near,kotlin.math.round(nearBest*100).toInt())
+  } finally {small.recycle()}
  }
  private var mask:android.view.View?=null
  private var maskUntil=0L
- private var maskRect:android.graphics.Rect?=null
+ private var maskRect:Rect?=null
+ private var maskIsVisual=false
  private fun clearMask(){
- mask?.let{try{getSystemService(android.view.WindowManager::class.java).removeViewImmediate(it)}catch(_:Exception){}}
- mask=null;maskRect=null;maskUntil=0L
+  mask?.let{try{getSystemService(android.view.WindowManager::class.java).removeViewImmediate(it)}catch(_:Exception){}}
+  mask=null;maskRect=null;maskUntil=0L;maskIsVisual=false
  }
- private fun showMask(rect:android.graphics.Rect){
- if(Build.VERSION.SDK_INT<34 && legacyMaskShownEpoch==videoEpoch)return
- val until=SystemClock.elapsedRealtime()+audioPrefs.getInt("mask_seconds",3).coerceIn(1,10)*1000L
- if(mask!=null){
-  // Keep the installed view and position stable; extend only with fresh evidence.
-  if(maskRect?.let{similar(it,rect)}==true)maskUntil=until
-  return
- }
- val wm=getSystemService(android.view.WindowManager::class.java)
- val v=android.widget.TextView(this).apply{
- text="tikskip ♡\nРеклама скрыта";textSize=13f;gravity=android.view.Gravity.CENTER
- setTextColor(android.graphics.Color.rgb(255,172,213))
- background=android.graphics.drawable.GradientDrawable().apply{setColor(android.graphics.Color.rgb(25,20,28));cornerRadius=8*resources.displayMetrics.density}
- }
- val p=android.view.WindowManager.LayoutParams(rect.width(),rect.height(),android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,android.graphics.PixelFormat.TRANSLUCENT)
- p.gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
- p.x=rect.left;p.y=rect.top
- try{wm.addView(v,p);mask=v;maskRect=Rect(rect);maskUntil=until
-  if(Build.VERSION.SDK_INT<34)legacyMaskShownEpoch=videoEpoch
-  diag("ocr_seek","Playerok: маска")
- }catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски")}
+ private fun showMask(rect:Rect,visual:Boolean):Boolean{
+  val old=maskRect
+  val overlap=old?.let{ if(maskIsVisual && !visual) it.contains(rect.centerX(),rect.centerY()) else similar(it,rect) }==true
+  val delta=maxOf((6*resources.displayMetrics.density).toInt(),1)
+  val moved=old?.let{ maxOf(kotlin.math.abs(it.left-rect.left),kotlin.math.abs(it.top-rect.top),
+    kotlin.math.abs(it.right-rect.right),kotlin.math.abs(it.bottom-rect.bottom))>delta }==true
+  val hold=if(visual || maskIsVisual) audioPrefs.getInt("mask_seconds",if(Build.VERSION.SDK_INT<34)8 else 3).coerceIn(1,10)*1000L else 1_000L
+  val exitDelay=if((visual || maskIsVisual) && Build.VERSION.SDK_INT>=34 && !forceDisplayCapture)
+   audioPrefs.getInt("ad_end_tenths",10).coerceIn(3,20)*100L else 0L
+  val until=SystemClock.elapsedRealtime()+hold+exitDelay
+  val c=AdAuditPolicy.maskChange(mask!=null,maskIsVisual,visual,overlap,moved)
+  if(c==AdAuditPolicy.MaskChange.IGNORE)return false
+  if(c==AdAuditPolicy.MaskChange.KEEP){maskUntil=until;return true}
+  val wm=getSystemService(android.view.WindowManager::class.java)
+  val p=android.view.WindowManager.LayoutParams(rect.width(),rect.height(),android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,android.graphics.PixelFormat.TRANSLUCENT)
+  p.gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
+  if(Build.VERSION.SDK_INT>=30)p.setFitInsetsTypes(0)
+  p.x=rect.left;p.y=rect.top
+  return try {
+   val existing=mask
+   if(existing!=null)wm.updateViewLayout(existing,p)
+   else{
+    val v=android.widget.TextView(this).apply{
+     text="TikSkip ♡";textSize=13f;gravity=android.view.Gravity.CENTER
+     setTextColor(android.graphics.Color.rgb(255,172,213))
+     setBackgroundColor(android.graphics.Color.rgb(25,20,28))
+    }
+    wm.addView(v,p);mask=v
+   }
+   maskRect=Rect(rect);maskIsVisual=visual;maskUntil=until
+   diag("ocr_seek",if(visual)"Playerok: область баннера" else "Playerok: только надпись")
+   true
+  }catch(e:Exception){diag("ocr_seek",e.message ?: "Ошибка маски");false}
  }
  private var audioLatencyStart=0L
  private var lastAudioStamp=Long.MIN_VALUE
@@ -238,14 +326,15 @@ class AdDetector : AccessibilityService() {
    val className=node.className?.toString().orEmpty()
    val label="$description ${viewId.orEmpty()}".lowercase(java.util.Locale.ROOT)
    val playerHint=label.contains("playback") || label.contains("seek") || label.contains("воспроизвед")
+   val genericProgress=label.contains("progress") || label.contains("прогресс")
    val sliderClass=className=="android.widget.SeekBar"
    val bounds=android.graphics.Rect().also{node.getBoundsInScreen(it)}
    val bottomHalf=bounds.exactCenterY()>=rootBounds.exactCenterY()
    val wide=bounds.height()>0 && bounds.width()>=width*0.35f && bounds.width()>=bounds.height()*3
-   val unsafe=label.contains("volume") || label.contains("brightness") || label.contains("громкост") || label.contains("яркост")
+   val unsafe=label.contains("volume") || label.contains("brightness") || label.contains("громкост") || label.contains("яркост") || label.contains("loading") || label.contains("download") || label.contains("загруз")
    val duration=if(range!=null)seekDuration("$description ${node.text?.toString().orEmpty()}")else null
    if(range!=null && node.isVisibleToUser && node.isEnabled && !unsafe && wide &&
-      rootBounds.contains(bounds) && (playerHint || duration!=null || (sliderClass && bottomHalf)) &&
+      rootBounds.contains(bounds) && (playerHint || duration!=null || ((sliderClass || genericProgress) && bottomHalf)) &&
       range.min.isFinite() && range.max.isFinite() && range.current.isFinite() &&
       (range.max-range.min).isFinite() && range.max>range.min &&
       range.current>=range.min && range.current<=range.max && node.actionList.any{it.id==seekAction}){
@@ -276,17 +365,21 @@ class AdDetector : AccessibilityService() {
   }
   val secondsMode=audioPrefs.getBoolean("seek_by_seconds",false)
   val duration=slider.duration
-  if(secondsMode && duration==null){
-   diag("ocr_seek","Перемотка в секундах пропущена: неизвестна длительность");return false
-  }
-  val percent=audioPrefs.getInt("seek_tenths",audioPrefs.getInt("seek_percent",5)*10).coerceIn(10,300)/1000f
-  val step=if(secondsMode && duration!=null)audioPrefs.getInt("seek_seconds",5).coerceIn(1,30).toFloat()/duration else percent
+  val percent=audioPrefs.getInt("seek_tenths",audioPrefs.getInt("seek_percent",5)*10)
+  val step=AdAuditPolicy.seekStep(secondsMode,audioPrefs.getInt("seek_seconds",5),duration,percent)
+  val byFallback=secondsMode && duration==null
   val expected=(progress+step).coerceAtMost(0.98f)
   if(expected<=progress || !sessionValid(epoch,windowId)){
    diag("ocr_seek","Недостаточно места для безопасной перемотки");return false
   }
   val target=(slider.min+slider.span*expected).let{
-   if(slider.rangeType==android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT)kotlin.math.floor(it)else it
+   if(slider.rangeType==android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT){
+    // Coarse integer tracks need a real forward step, without jumping past the safe upper bound.
+    val next=kotlin.math.floor(slider.current)+1f
+    maxOf(kotlin.math.floor(it),next).takeIf { n ->
+     (n-slider.min)/slider.span <= minOf(0.98f,expected+0.02f)
+    } ?: run { diag("ocr_seek","Шаг слишком мал для шкалы плеера");return false }
+   } else it
   }
   if(target<=slider.current)return false
   val targetFraction=(target-slider.min)/slider.span
@@ -319,30 +412,32 @@ class AdDetector : AccessibilityService() {
   }
   fun accepted(){
    seekCount++;previousProgress=progress
+   if(byFallback)logEvent("Длительность неизвестна; использован запасной шаг "+(percent.coerceIn(10,300)/10f)+"%")
    if(audioStamp>0L)diag("audio_latency",(android.os.SystemClock.elapsedRealtime()-audioStamp).toString()+" мс до принятия команды")
   }
-  val action=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
-  val semantic=try{slider.node.performAction(action,args)}catch(_:RuntimeException){
-   seekInFlight=false;diag("ocr_seek","Ответ на команду перемотки недоступен");return false
+  fun semantic(node:android.view.accessibility.AccessibilityNodeInfo):Boolean{
+   val action=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+   val ok=try{node.performAction(action,args)}catch(_:RuntimeException){false}
+   if(ok){accepted();diag("ocr_seek","Команда принята; проверка позиции");verify()}
+   else {seekInFlight=false;diag("ocr_seek","Команда перемотки отклонена")}
+   return ok
   }
-  if(semantic){
-   accepted();diag("ocr_seek","Команда принята; проверка позиции");verify();return true
-  }
-  // An accepted but unverified semantic command never produces a second gesture.
+  // Recover the experimental build’s working gesture path on a freshly verified seek bar.
+  // Never send a semantic command after a gesture was accepted, even when unverified.
   val fallback=rootInActiveWindow?.takeIf{it.windowId==windowId}?.let(::findSeekSlider)
-  if(fallback==null || fallback.bounds!=slider.bounds || fallback.viewId!=slider.viewId ||
-     fallback.className!=slider.className || fallback.rangeType!=slider.rangeType ||
-     fallback.min!=slider.min || fallback.max!=slider.max || fallback.duration!=slider.duration ||
-     kotlin.math.abs(fallback.progress-progress)>0.01f ||
-     slider.duration==null){
+  val sameTrack=fallback!=null && fallback.bounds==slider.bounds && fallback.viewId==slider.viewId &&
+     fallback.className==slider.className && fallback.rangeType==slider.rangeType &&
+     fallback.min==slider.min && fallback.max==slider.max && fallback.duration==slider.duration
+  if(!AdAuditPolicy.seekGestureAllowed(false,sameTrack,(fallback?.progress ?: Float.NaN)-progress)){
    seekInFlight=false;diag("ocr_seek","Ползунок изменился или недостаточно данных для жеста");return false
   }
   val bounds=slider.bounds
   val start=bounds.left+bounds.width()*progress.coerceIn(0.01f,0.98f)
   val end=bounds.left+bounds.width()*targetFraction
-  if(end-start<3f || !sessionValid(epoch,windowId)){
-   seekInFlight=false;diag("ocr_seek","Безопасный жест недоступен");return false
+  if(!sessionValid(epoch,windowId)){
+   seekInFlight=false;return false
   }
+  if(end-start<3f)return semantic(fallback!!.node)
   val path=android.graphics.Path().apply{moveTo(start,bounds.exactCenterY());lineTo(end,bounds.exactCenterY())}
   val gesture=android.accessibilityservice.GestureDescription.Builder()
    .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,150)).build()
@@ -369,7 +464,8 @@ class AdDetector : AccessibilityService() {
    },1500)
    return true
   }
-  seekInFlight=false;diag("ocr_seek","Жест отклонён");return false
+  if(sessionValid(epoch,windowId))return semantic(fallback!!.node)
+  seekInFlight=false;return false
  }
  private fun similar(a:Rect,b:Rect):Boolean{
   val intersection=Rect(a)
@@ -381,7 +477,8 @@ class AdDetector : AccessibilityService() {
   videoEpoch++
   resetSeekGuard();lastAdSeen=0L;lastSeek=0L
   seekInFlight=false;seekTransaction++;lastAudioStamp=Long.MIN_VALUE
-  weakId=null;pendingPlayer=null;clearMask()
+  weakId=null;pendingPlayer=null;clearMask();forceDisplayCapture=false
+  nextFrameAt=minOf(nextFrameAt,now+400L)
   lastTransitionAt=now
   audioPrefs.edit().putLong("audio_session_epoch",videoEpoch)
    .putBoolean("audio_session_active",active && sessionEnabled && !stopping)
@@ -404,24 +501,35 @@ class AdDetector : AccessibilityService() {
  private fun capture(root:android.view.accessibility.AccessibilityNodeInfo,now:Long){
   val frameEpoch=videoEpoch
   val windowId=root.windowId
-  val windowCapture=Build.VERSION.SDK_INT>=34
+  val windowCapture=Build.VERSION.SDK_INT>=34 && !forceDisplayCapture
   val region=Rect().also { r ->
    if(windowCapture) {
     val window=root.window
     if(window!=null)window.getBoundsInScreen(r) else root.getBoundsInScreen(r)
+   } else {
+    @Suppress("DEPRECATION")
+    val display=getSystemService(android.view.WindowManager::class.java).defaultDisplay
+    val size=android.graphics.Point()
+    @Suppress("DEPRECATION")
+    display.getRealSize(size)
+    r.set(0,0,size.x,size.y)
    }
   }
   val wantsVisual=AdDatabase.action(audioPrefs,"playerok")!="ignore"
   val threshold=audioPrefs.getInt("visual_threshold",68).coerceIn(55,90)/100f
   val refreshMask=mask!=null
   busy=true
-  // 400 ms in a burst, slower steady-state polling; try again no sooner than the platform floor.
-  nextFrameAt=now+if(now-lastTransitionAt<2_000L || refreshMask)400L else 700L
+  // Bound screenshot cadence and keep one frame in flight.
+  nextFrameAt=now+AdAuditPolicy.captureGap(wantsVisual,now-lastTransitionAt<2_000L,refreshMask)
+  val previousVisual=if(pendingPlayerEpoch==frameEpoch)pendingPlayer?.let{Rect(it)} else null
   val callback=object:TakeScreenshotCallback{
    override fun onFailure(errorCode:Int){
     busy=false;failures=(failures+1).coerceAtMost(4)
     nextFrameAt=maxOf(nextFrameAt,SystemClock.elapsedRealtime()+400L*failures)
-    diag("ocr_error","Screenshot error: $errorCode")
+    if(windowCapture && errorCode==ERROR_TAKE_SCREENSHOT_INVALID_WINDOW && mask==null){
+     forceDisplayCapture=true
+    }
+    diag("ocr_error","Снимок ("+(if(windowCapture)"окно" else "экран")+"): $errorCode")
    }
    override fun onSuccess(result:ScreenshotResult){
     val buffer=result.hardwareBuffer
@@ -432,31 +540,59 @@ class AdDetector : AccessibilityService() {
       val wrapped=try {Bitmap.wrapHardwareBuffer(buffer,result.colorSpace)} catch(_:Exception){null} finally {buffer.close()}
       val bitmap=try {wrapped?.copy(Bitmap.Config.ARGB_8888,false)} catch(_:Exception){null} finally {wrapped?.recycle()}
       if(bitmap==null){handler.post{busy=false};return@execute}
-      val visual=try {if(wantsVisual)visualPlayer(bitmap,threshold) else Pair(null,0)}
-        catch(_:Exception){Pair(null,0)}
-      handler.post{
-       if(!sessionValid(frameEpoch,windowId) || !audioPrefs.getBoolean("ocr",false)){
-        bitmap.recycle();busy=false;return@post
-       }
-       failures=0
-       val t=SystemClock.elapsedRealtime()
-       if(t-lastFrameDiagnosticAt>=2000L){
-        lastFrameDiagnosticAt=t
-        diag("ocr_frame",java.text.DateFormat.getTimeInstance().format(java.util.Date()))
-        if(wantsVisual)diag("player_visual","${visual.second}%")
-       }
-       val visualRect=visual.first
-       val visualConfirmed=visualRect!=null && confirmVisual(visualRect,frameEpoch,t)
-       if(visualConfirmed && visualRect!=null)applyPlayerMask(visualRect,bitmap,region,windowCapture,"Визуальный детектор")
+      var visualDone=false
+      var ocrDone=false
+      var confirmed=false
+      var evidence=VisualResult(null,0,null,0)
+      var sampleTiming=false
+      var recognized:com.google.mlkit.vision.text.Text?=null
+      var error:String?=null
+      fun current()=sessionValid(frameEpoch,windowId) && audioPrefs.getBoolean("ocr",false)
+      // State below is read/written only by main-handler callbacks.
+      fun complete(){
+       if(!visualDone || !ocrDone)return
        try {
-        recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { result ->
-         if(sessionValid(frameEpoch,windowId) && audioPrefs.getBoolean("ocr",false)){
-          diag("ocr_error","Нет")
-          processEvidence(result,bitmap,visualConfirmed,region,windowCapture,frameEpoch)
+        if(current()){
+         diag("ocr_error",error ?: "Нет")
+         recognized?.let{processEvidence(it,bitmap,confirmed,region,windowCapture,frameEpoch,evidence,threshold)}
+        }
+       }finally{bitmap.recycle();busy=false}
+      }
+      handler.post{
+       if(current()){
+        sampleTiming=SystemClock.elapsedRealtime()-lastFrameDiagnosticAt>=2_000L
+        try {
+         recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener(mainExecutor){ task ->
+          if(task.isSuccessful)recognized=task.result else error=task.exception?.message ?: "OCR error"
+          if(current() && sampleTiming)
+           diag("ocr_total_time","${SystemClock.elapsedRealtime()-now} мс: запрос кадра → OCR")
+          ocrDone=true;complete()
          }
-        }.addOnFailureListener{ if(!stopping)diag("ocr_error",it.message ?: "OCR error") }
-         .addOnCompleteListener{bitmap.recycle();busy=false}
-       } catch(e:Exception){bitmap.recycle();busy=false;diag("ocr_error",e.message ?: "OCR error")}
+        } catch(e:Exception){error=e.message ?: "OCR error";ocrDone=true;complete()}
+       }else{ocrDone=true;complete()}
+      }
+      val visual=try {if(wantsVisual)visualPlayer(bitmap,threshold,previousVisual) else VisualResult(null,0,null,0)}
+        catch(_:Exception){VisualResult(null,0,null,0)}
+      handler.post{
+       evidence=visual
+       if(current()){
+        failures=0
+        val t=SystemClock.elapsedRealtime()
+        if(t-lastFrameDiagnosticAt>=2000L){
+         lastFrameDiagnosticAt=t
+         diag("ocr_frame",java.text.DateFormat.getTimeInstance().format(java.util.Date()))
+         if(wantsVisual)diag("player_visual","${visual.score}%")
+         diag("ocr_frame_time","${t-now} мс: запрос кадра → визуальная проверка")
+        }
+        val limit=kotlin.math.round(threshold*100).toInt()
+        val nearby=visual.near?.takeIf{visual.nearScore>=limit-(if(maskIsVisual)10 else 5)}
+        val candidate=nearby ?: visual.box?.takeIf{visual.score>=limit-5}
+        val strength=if(nearby!=null)visual.nearScore else visual.score
+        val kept=maskIsVisual && nearby!=null && applyPlayerMask(nearby,bitmap,region,windowCapture,true,holdOnly=true)
+        confirmed=candidate!=null && (kept || confirmVisual(candidate,strength,limit,frameEpoch,t))
+        if(confirmed && !kept && candidate!=null)applyPlayerMask(candidate,bitmap,region,windowCapture,true)
+       }
+       visualDone=true;complete()
       }
     }}catch(_:java.util.concurrent.RejectedExecutionException){buffer.close();busy=false}
    }
@@ -466,35 +602,77 @@ class AdDetector : AccessibilityService() {
    else takeScreenshot(Display.DEFAULT_DISPLAY,mainExecutor,callback)
   }catch(e:Exception){busy=false;nextFrameAt=maxOf(nextFrameAt,now+900L);diag("ocr_error",e.message ?: "Screenshot error")}
  }
- private fun confirmVisual(rect:Rect,epoch:Long,now:Long):Boolean{
-  val confirmed=AdAuditPolicy.matchingFrame(pendingPlayerEpoch,epoch,pendingPlayerAt,now) &&
+ private fun confirmVisual(rect:Rect,score:Int,threshold:Int,epoch:Long,now:Long):Boolean{
+  val related=AdAuditPolicy.matchingFrame(pendingPlayerEpoch,epoch,pendingPlayerAt,now) &&
    pendingPlayer?.let{similar(it,rect)}==true
-  pendingPlayer=rect;pendingPlayerAt=now;pendingPlayerEpoch=epoch
+  val confirmed=AdAuditPolicy.playerAcquire(score,pendingPlayerScore,threshold,related)
+  pendingPlayer=rect;pendingPlayerAt=now;pendingPlayerEpoch=epoch;pendingPlayerScore=score
   return confirmed
  }
- private fun applyPlayerMask(box:Rect,bitmap:Bitmap,region:Rect,windowCapture:Boolean,source:String){
-  if(AdDatabase.action(audioPrefs,"playerok")!="mask")return
-  // If reported window and screenshot dimensions differ, do not draw in guessed coordinates.
-  if(windowCapture && (region.width()!=bitmap.width || region.height()!=bitmap.height))return
-  val displayRect=Rect(box)
-  if(windowCapture)displayRect.offset(region.left,region.top)
-  if(displayRect.width()>0 && displayRect.height()>0){showMask(displayRect);diag("player_source",source)}
+ private fun applyPlayerMask(box:Rect,bitmap:Bitmap,region:Rect,windowCapture:Boolean,visual:Boolean,holdOnly:Boolean=false):Boolean{
+  if(AdDatabase.action(audioPrefs,"playerok")!="mask")return false
+  val mapped=AdAuditPolicy.mapBox(AdAuditPolicy.Box(box.left,box.top,box.right,box.bottom),bitmap.width,bitmap.height,
+   AdAuditPolicy.Box(region.left,region.top,region.right,region.bottom))
+  if(mapped==null){
+   diag("player_source","Несовместимые координаты: ${bitmap.width}×${bitmap.height} → ${region.width()}×${region.height()}")
+   if(windowCapture && mask==null)forceDisplayCapture=true
+   return false
+  }
+  val displayRect=Rect(mapped.left,mapped.top,mapped.right,mapped.bottom)
+  if(visual){
+   displayRect.inset(-maxOf(1,displayRect.width()/48),-maxOf(1,displayRect.height()/24))
+   if(!displayRect.intersect(region))return false
+  }
+  // A weaker nearby hit holds a visual mask without moving it.
+  if(holdOnly){
+   val old=maskRect ?: return false
+   if(!maskIsVisual || !similar(old,displayRect))return false
+   return showMask(old,true)
+  }
+  if(!showMask(displayRect,visual))return false
+  if(visual || !maskIsVisual)diag("player_source",if(visual)"Область баннера" else "OCR: надпись")
+  return true
  }
  private fun processEvidence(result:com.google.mlkit.vision.text.Text,bitmap:Bitmap,
-                             visualConfirmed:Boolean,region:Rect,windowCapture:Boolean,epoch:Long){
+                             visualConfirmed:Boolean,region:Rect,windowCapture:Boolean,epoch:Long,
+                             visual:VisualResult,threshold:Float){
   val now=SystemClock.elapsedRealtime()
-  val lines=result.textBlocks.flatMap{it.lines}.filter{
-   val b=it.boundingBox
-   b!=null && b.top>=bitmap.height*0.16f && b.bottom<=bitmap.height*0.90f
+  fun usable(line:com.google.mlkit.vision.text.Text.Line):Boolean{
+   val b=line.boundingBox ?: return false
+   return b.top>=bitmap.height*0.12f && b.bottom<=bitmap.height*0.90f
   }
-  val hits=lines.mapNotNull{line->AdAuditPolicy.textHit(line.text)?.let{Pair(it,line.boundingBox)}}
-   .filter{AdDatabase.action(audioPrefs,it.first.id)!="ignore"}
+  val hits=result.textBlocks.flatMap { block ->
+   val lines=block.lines.filter(::usable)
+   val single=lines.mapNotNull{line->AdAuditPolicy.textHit(line.text)?.let{Pair(it,line.boundingBox)}}
+   val pairs=lines.zipWithNext().mapNotNull{(above,below)->
+    val a=above.boundingBox ?: return@mapNotNull null
+    val b=below.boundingBox ?: return@mapNotNull null
+    val minHeight=minOf(a.height(),b.height())
+    val maxHeight=maxOf(a.height(),b.height())
+    val overlap=minOf(a.right,b.right)-maxOf(a.left,b.left)
+    val adjacent=minHeight>0 && maxHeight<=minHeight*2.2f &&
+     b.top-a.bottom in (-minHeight/3)..(maxHeight*2/3) && overlap>=minOf(a.width(),b.width())*0.45f
+    AdAuditPolicy.stackedHit(above.text,below.text,adjacent)?.let{Pair(it,null)}
+   }
+   single+pairs
+  }.filter{AdDatabase.action(audioPrefs,it.first.id)!="ignore"}
   val exactPlayer=hits.firstOrNull{it.first.strong && it.first.id=="playerok"}
   if(!visualConfirmed)exactPlayer?.second?.let{b->
-   val px=maxOf((12*resources.displayMetrics.density).toInt(),b.width()/3)
-   val py=maxOf((12*resources.displayMetrics.density).toInt(),b.height()/2)
-   val box=Rect((b.left-px).coerceAtLeast(0),(b.top-py).coerceAtLeast(0),(b.right+px).coerceAtMost(bitmap.width),(b.bottom+py).coerceAtMost(bitmap.height))
-   applyPlayerMask(box,bitmap,region,windowCapture,"OCR")
+   val minScore=kotlin.math.round(threshold*100).toInt()-10
+   val fromBest=visual.box?.takeIf{visual.score>=minScore && it.contains(b.centerX(),b.centerY())}
+   val fromNear=visual.near?.takeIf{visual.nearScore>=minScore && it.contains(b.centerX(),b.centerY())}
+   val shape=fromBest ?: fromNear
+   if(shape!=null){
+    pendingPlayer=Rect(shape);pendingPlayerEpoch=epoch;pendingPlayerAt=now
+    pendingPlayerScore=if(fromBest!=null)visual.score else visual.nearScore
+    applyPlayerMask(shape,bitmap,region,windowCapture,true)
+   }
+   else if(windowCapture){
+    val px=maxOf(4,b.width()/8); val py=maxOf(4,b.height()/4)
+    val box=Rect((b.left-px).coerceAtLeast(0),(b.top-py).coerceAtLeast(0),(b.right+px).coerceAtMost(bitmap.width),(b.bottom+py).coerceAtMost(bitmap.height))
+    applyPlayerMask(box,bitmap,region,windowCapture,false)
+   }
+   Unit
   }
   val playerConfirmed=visualConfirmed || exactPlayer!=null
   val strong=hits.filter{it.first.strong}.map{it.first.id}.toSet()
@@ -530,12 +708,20 @@ class AdDetector : AccessibilityService() {
    if(mask!=null && (now>=maskUntil || !active || !enabled || !ocr || AdDatabase.action(audioPrefs,"playerok")!="mask"))clearMask()
    diag("ocr_package",sessionPackage)
    diag("ocr_state",if(active && enabled) "TikTok активен" else "Ожидание TikTok")
-   if(root!=null && Build.VERSION.SDK_INT>=30 && AdAuditPolicy.nextCapture(now,busy,enabled && ocr,active,Build.VERSION.SDK_INT<34 && mask!=null,nextFrameAt))capture(root,now)
-   handler.postDelayed(this,if(active && enabled) 200 else 600)
+   if(root!=null && Build.VERSION.SDK_INT>=30 && AdAuditPolicy.nextCapture(now,busy,enabled && ocr,active,(Build.VERSION.SDK_INT<34 || forceDisplayCapture) && mask!=null,nextFrameAt))capture(root,now)
+   val delay=if(active && enabled && ocr){
+   if(busy)100L else (nextFrameAt-SystemClock.elapsedRealtime()).coerceIn(25L,200L)
+  }else 600L
+  handler.postDelayed(this,delay)
   }
  }
  override fun onServiceConnected(){
   stopping=false
+  if(Build.VERSION.SDK_INT>=34){
+   val config=serviceInfo
+   config.flags=config.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+   serviceInfo=config
+  }
   videoEpoch=audioPrefs.getLong("audio_session_epoch",0L)
   resetSession(SystemClock.elapsedRealtime())
   audioPrefs.registerOnSharedPreferenceChangeListener(audioListener)
