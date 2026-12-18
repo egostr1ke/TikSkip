@@ -78,6 +78,62 @@ internal object AdAuditPolicy {
    dest.top+kotlin.math.ceil(box.bottom.coerceIn(0,height)*sy).toInt()
   ).takeIf{it.width>0 && it.height>0}
  }
+ /** Bounded local fit; never used to acquire a banner on its own. */
+ fun playerRefinements(b:Box):List<Box> {
+  fun at(dx:Float,dy:Float,sx:Float,sy:Float):Box {
+   val w=(b.width*sx).toInt(); val h=(b.height*sy).toInt()
+   val x=(b.left+b.width*(dx-(sx-1f)/2f)).toInt()
+   val y=(b.top+b.height*(dy-(sy-1f)/2f)).toInt()
+   return Box(x,y,x+w,y+h)
+  }
+  val out=mutableListOf<Box>()
+  for(dx in listOf(-.04f,0f,.04f))for(dy in listOf(-.045f,0f,.045f))
+   if(dx!=0f || dy!=0f)out.add(at(dx,dy,1f,1f))
+  for(s in listOf(.92f to 1f,1.08f to 1f,1f to .90f,1f to 1.10f,.93f to .91f,1.07f to 1.09f))
+   out.add(at(0f,0f,s.first,s.second))
+  return out
+ }
+ fun playerEdgeBand(counts:IntArray,minSum:Int):IntRange? {
+  if(counts.size<5)return null
+  fun support(at:Int)=counts[at-1]+counts[at]+counts[at+1]
+  val mid=counts.size/2
+  if(support(mid)<minSum)return null
+  var lo=mid;var hi=mid
+  while(lo>1 && support(lo-1)>=minSum)lo--
+  while(hi<counts.size-2 && support(hi+1)>=minSum)hi++
+  return lo..hi
+ }
+ fun playerMaskBounds(fit:Box,edges:Box?,bounds:Box):Box {
+  val w=fit.width
+  val h=fit.height
+  val px=maxOf(1,w/48); val py=maxOf(1,h/24)
+  val basic=Box(fit.left-px,fit.top-py,fit.right+px,fit.bottom+py)
+  val usable=edges?.takeIf{it.width>=w*.62f && it.height>=h*.54f &&
+   it.width<=w*1.14f && it.height<=h*1.18f &&
+   kotlin.math.abs(it.left+it.right-fit.left-fit.right)<=w*.24f &&
+   kotlin.math.abs(it.top+it.bottom-fit.top-fit.bottom)<=h*.32f}
+  val candidate=if(usable==null)basic else {
+   val trimX=(w*.10f).toInt();val extendX=(w*.06f).toInt()
+   val trimY=(h*.10f).toInt();val extendY=(h*.06f).toInt()
+   val sides=(w*.075f).toInt();val top=(h*.16f).toInt();val bottom=(h*.08f).toInt()
+   Box(
+    (usable.left-sides).coerceIn(basic.left-extendX,basic.left+trimX),
+    (usable.top-top).coerceIn(basic.top-extendY,basic.top+trimY),
+    (usable.right+sides).coerceIn(basic.right-trimX,basic.right+extendX),
+    (usable.bottom+bottom).coerceIn(basic.bottom-trimY,basic.bottom+extendY)
+   )
+  }
+  return Box(candidate.left.coerceIn(bounds.left,bounds.right),candidate.top.coerceIn(bounds.top,bounds.bottom),
+    candidate.right.coerceIn(bounds.left,bounds.right),candidate.bottom.coerceIn(bounds.top,bounds.bottom))
+ }
+ fun playerGeometryConsistent(a:Box,b:Box):Boolean {
+  val w=maxOf(a.width,b.width);val h=maxOf(a.height,b.height)
+  if(w<=0 || h<=0 || minOf(a.width,b.width)<=0 || minOf(a.height,b.height)<=0)return false
+  return kotlin.math.abs(a.left-b.left)<=w*.10f && kotlin.math.abs(a.right-b.right)<=w*.10f &&
+    kotlin.math.abs(a.top-b.top)<=h*.12f && kotlin.math.abs(a.bottom-b.bottom)<=h*.12f
+ }
+ fun blendPlayerGeometry(a:Box,b:Box)=Box(
+  (a.left+b.left)/2,(a.top+b.top)/2,(a.right+b.right+1)/2,(a.bottom+b.bottom+1)/2)
  enum class MaskChange { ADD, KEEP, REPLACE, IGNORE }
  fun maskChange(existing:Boolean, oldVisual:Boolean, newVisual:Boolean, overlapping:Boolean, moved:Boolean):MaskChange =
   when{
@@ -147,7 +203,10 @@ class AdDetector : AccessibilityService() {
 "...........................W...BB...........BBW...BB........BW...WW..WB.......BWWWWWWW..PP........B.W..WW.PPP..........WW.WW.PPPP......WWW....WWWPP.......WW.BBB...WPW........WW.BB..WWW............................................")
  private val visualScales=floatArrayOf(0.9f,1f,1.1f)
  private val visualOffsets=floatArrayOf(-0.06f,-0.03f,0f,0.03f,0.06f)
- private data class VisualResult(val box:Rect?,val score:Int,val near:Rect?,val nearScore:Int)
+ private data class VisualResult(val box:Rect?,val score:Int,val near:Rect?,val nearScore:Int,
+  val maskBox:Rect?=null,val nearMaskBox:Rect?=null)
+ private fun Rect.asBox()=AdAuditPolicy.Box(left,top,right,bottom)
+ private fun AdAuditPolicy.Box.asRect()=Rect(left,top,right,bottom)
  private fun visualPlayer(bitmap:Bitmap,threshold:Float,previous:Rect?):VisualResult{
   val hsv=FloatArray(3)
   var best=0f
@@ -166,10 +225,11 @@ class AdDetector : AccessibilityService() {
    val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
    val colors=IntArray(gridW*gridH)
    val chars=CharArray(228)
-   val tested=mutableSetOf<Rect>()
-   fun candidate(region:Rect){
+   val scores=mutableMapOf<Rect,Float>()
+   fun evaluate(region:Rect):Float {
     if(region.width()<=0 || region.height()<=0 || region.left<0 || region.top<0 ||
-      region.right>bitmap.width || region.bottom>bitmap.height || !tested.add(region))return
+      region.right>bitmap.width || region.bottom>bitmap.height)return -1f
+    scores[region]?.let{return it}
     canvas.drawBitmap(bitmap,region,target,paint)
     small.getPixels(colors,0,gridW,0,0,gridW,gridH)
     for(i in chars.indices){
@@ -184,14 +244,50 @@ class AdDetector : AccessibilityService() {
      val hu=hsv[0]/2;val sat=hsv[1]*255;val v=hsv[2]*255
      chars[i]=when{v>165 && sat<65->'W';sat>85 && hu>=80 && hu<135 && v>85->'B';sat>85 && hu>=135 && hu<175 && v>85->'P';sat>90 && hu>=8 && hu<35 && v>100->'Y';else->'.'}
     }
+    var top=0f
     for(ref in playerTemplates){
      if(ref.length!=228)continue
      var count=0;var hits=0
      for(i in chars.indices)if(ref[i]!='.'){count++;if(chars[i]==ref[i])hits++}
-     val score=hits.toFloat()/count.coerceAtLeast(1)
-     if(score>best){best=score;found=region}
-     if(previous!=null && score>nearBest && similar(previous,region)){nearBest=score;near=region}
+     top=maxOf(top,hits.toFloat()/count.coerceAtLeast(1))
     }
+    scores[region]=top
+    return top
+   }
+   fun candidate(region:Rect){
+    val score=evaluate(region)
+    if(score>best){best=score;found=region}
+    if(previous!=null && score>nearBest && similar(previous,region)){nearBest=score;near=region}
+   }
+   fun fitMask(anchor:Rect?,confidence:Float):Rect? {
+    if(anchor==null || confidence<threshold-.10f)return null
+    var fit:Rect=anchor
+    var peak=confidence
+    for(option in AdAuditPolicy.playerRefinements(anchor.asBox())){
+     val r=option.asRect()
+     val score=evaluate(r)
+     if(score>peak){fit=r;peak=score}
+    }
+    if(peak<confidence+.025f)fit=anchor
+    // A compact edge scan uses the colored artwork, not the matching crop itself.
+    val width=fit.width();val height=fit.height()
+    val loc=Rect(maxOf(0,fit.left-(width*.07f).toInt()),maxOf(0,fit.top-(height*.09f).toInt()),
+     minOf(bitmap.width,fit.right+(width*.07f).toInt()),minOf(bitmap.height,fit.bottom+(height*.09f).toInt()))
+    canvas.drawBitmap(bitmap,loc,target,paint)
+    small.getPixels(colors,0,gridW,0,0,gridW,gridH)
+    val rows=IntArray(gridH);val columns=IntArray(gridW)
+    for(y in 0 until gridH)for(x in 0 until gridW){
+     android.graphics.Color.colorToHSV(colors[y*gridW+x],hsv)
+     if(hsv[0] in 156f..348f && hsv[1]>=93f/255 && hsv[2]>=68f/255){rows[y]++;columns[x]++}
+    }
+    val cols=AdAuditPolicy.playerEdgeBand(columns,5);val ys=AdAuditPolicy.playerEdgeBand(rows,7)
+    val edges=if(cols!=null && ys!=null)AdAuditPolicy.Box(
+     loc.left+cols.first*loc.width()/gridW,
+     loc.top+ys.first*loc.height()/gridH,
+     loc.left+((cols.last+1)*loc.width()+gridW-1)/gridW,
+     loc.top+((ys.last+1)*loc.height()+gridH-1)/gridH
+    )else null
+    return AdAuditPolicy.playerMaskBounds(fit.asBox(),edges,AdAuditPolicy.Box(0,0,bitmap.width,bitmap.height)).asRect()
    }
    fun at(scale:Float,cx:Float,cy:Float){
     val w=(bitmap.width*380f/576*scale).toInt()
@@ -208,16 +304,21 @@ class AdDetector : AccessibilityService() {
      for(scale in floatArrayOf(0.8f,0.9f,1f,1.1f))
       for(cy in floatArrayOf(0.14f,0.165f,0.19f,0.215f,0.24f,0.265f))at(scale,cx,cy)
    }
-   return VisualResult(found,kotlin.math.round(best*100).toInt(),near,kotlin.math.round(nearBest*100).toInt())
+   val bestMask=fitMask(found,best)
+   val nearMask=if(near==found)bestMask else fitMask(near,nearBest)
+   return VisualResult(found,kotlin.math.round(best*100).toInt(),near,kotlin.math.round(nearBest*100).toInt(),bestMask,nearMask)
   } finally {small.recycle()}
  }
  private var mask:android.view.View?=null
  private var maskUntil=0L
  private var maskRect:Rect?=null
  private var maskIsVisual=false
+ private var pendingMaskBounds:Rect?=null
+ private var pendingMaskAt=0L
+ private var latestGeometryStable=false
  private fun clearMask(){
   mask?.let{try{getSystemService(android.view.WindowManager::class.java).removeViewImmediate(it)}catch(_:Exception){}}
-  mask=null;maskRect=null;maskUntil=0L;maskIsVisual=false
+  mask=null;maskRect=null;maskUntil=0L;maskIsVisual=false;pendingMaskBounds=null
  }
  private fun showMask(rect:Rect,visual:Boolean):Boolean{
   val old=maskRect
@@ -492,6 +593,14 @@ class AdDetector : AccessibilityService() {
    resetSession(now)
   }
  }
+ private fun selectDisplayCapture(){
+  if(!forceDisplayCapture){
+   forceDisplayCapture=true
+   pendingPlayer=null
+   pendingPlayerScore=0
+   pendingMaskBounds=null
+  }
+ }
  private fun sessionValid(epoch:Long,windowId:Int):Boolean{
   if(stopping || !active || videoEpoch!=epoch || sessionWindow!=windowId ||
      !audioPrefs.getBoolean("enabled",false))return false
@@ -527,7 +636,7 @@ class AdDetector : AccessibilityService() {
     busy=false;failures=(failures+1).coerceAtMost(4)
     nextFrameAt=maxOf(nextFrameAt,SystemClock.elapsedRealtime()+400L*failures)
     if(windowCapture && errorCode==ERROR_TAKE_SCREENSHOT_INVALID_WINDOW && mask==null){
-     forceDisplayCapture=true
+     selectDisplayCapture()
     }
     diag("ocr_error","Снимок ("+(if(windowCapture)"окно" else "экран")+"): $errorCode")
    }
@@ -585,12 +694,19 @@ class AdDetector : AccessibilityService() {
          diag("ocr_frame_time","${t-now} мс: запрос кадра → визуальная проверка")
         }
         val limit=kotlin.math.round(threshold*100).toInt()
-        val nearby=visual.near?.takeIf{visual.nearScore>=limit-(if(maskIsVisual)10 else 5)}
+        val strongerShift=maskIsVisual && visual.score>=limit && visual.score>=visual.nearScore+4 &&
+         pendingPlayer?.let{previous->visual.box?.let{similar(previous,it)}==true}==true
+        val nearby=visual.near?.takeIf{!strongerShift && visual.nearScore>=limit-(if(maskIsVisual)10 else 5)}
         val candidate=nearby ?: visual.box?.takeIf{visual.score>=limit-5}
         val strength=if(nearby!=null)visual.nearScore else visual.score
-        val kept=maskIsVisual && nearby!=null && applyPlayerMask(nearby,bitmap,region,windowCapture,true,holdOnly=true)
+        val maskBox=(if(nearby!=null)visual.nearMaskBox else visual.maskBox) ?: candidate
+        val kept=maskIsVisual && (nearby!=null || strongerShift) && maskBox!=null && applyPlayerMask(
+         maskBox,bitmap,region,windowCapture,true,holdOnly=strength<limit)
+        if(kept && latestGeometryStable && candidate!=null && strength>=limit){
+         pendingPlayer=Rect(candidate);pendingPlayerAt=t;pendingPlayerEpoch=frameEpoch;pendingPlayerScore=strength
+        }
         confirmed=candidate!=null && (kept || confirmVisual(candidate,strength,limit,frameEpoch,t))
-        if(confirmed && !kept && candidate!=null)applyPlayerMask(candidate,bitmap,region,windowCapture,true)
+        if(confirmed && !kept && maskBox!=null)applyPlayerMask(maskBox,bitmap,region,windowCapture,true,holdOnly=strength<limit && maskIsVisual)
        }
        visualDone=true;complete()
       }
@@ -615,21 +731,29 @@ class AdDetector : AccessibilityService() {
    AdAuditPolicy.Box(region.left,region.top,region.right,region.bottom))
   if(mapped==null){
    diag("player_source","Несовместимые координаты: ${bitmap.width}×${bitmap.height} → ${region.width()}×${region.height()}")
-   if(windowCapture && mask==null)forceDisplayCapture=true
+   if(windowCapture && mask==null)selectDisplayCapture()
    return false
   }
   val displayRect=Rect(mapped.left,mapped.top,mapped.right,mapped.bottom)
-  if(visual){
-   displayRect.inset(-maxOf(1,displayRect.width()/48),-maxOf(1,displayRect.height()/24))
-   if(!displayRect.intersect(region))return false
-  }
-  // A weaker nearby hit holds a visual mask without moving it.
-  if(holdOnly){
+  var target=displayRect
+  latestGeometryStable=false
+  if(visual && maskIsVisual){
    val old=maskRect ?: return false
-   if(!maskIsVisual || !similar(old,displayRect))return false
-   return showMask(old,true)
+   if(!similar(old,displayRect))return false
+   if(holdOnly){
+    pendingMaskBounds=null
+    return showMask(old,true)
+   }
+   val now=SystemClock.elapsedRealtime()
+   val last=pendingMaskBounds
+   val coherent=last!=null && now-pendingMaskAt in 1L..1_350L &&
+    AdAuditPolicy.playerGeometryConsistent(last.asBox(),displayRect.asBox())
+   pendingMaskBounds=Rect(displayRect);pendingMaskAt=now
+   if(!coherent)return showMask(old,true)
+   target=AdAuditPolicy.blendPlayerGeometry(last!!.asBox(),displayRect.asBox()).asRect()
+   latestGeometryStable=true
   }
-  if(!showMask(displayRect,visual))return false
+  if(!showMask(target,visual)){latestGeometryStable=false;return false}
   if(visual || !maskIsVisual)diag("player_source",if(visual)"Область баннера" else "OCR: надпись")
   return true
  }
@@ -665,7 +789,9 @@ class AdDetector : AccessibilityService() {
    if(shape!=null){
     pendingPlayer=Rect(shape);pendingPlayerEpoch=epoch;pendingPlayerAt=now
     pendingPlayerScore=if(fromBest!=null)visual.score else visual.nearScore
-    applyPlayerMask(shape,bitmap,region,windowCapture,true)
+    val shapeMask=(if(fromBest!=null)visual.maskBox else visual.nearMaskBox) ?: shape
+    applyPlayerMask(shapeMask,bitmap,region,windowCapture,true,
+     holdOnly=maskIsVisual && pendingPlayerScore<kotlin.math.round(threshold*100).toInt())
    }
    else if(windowCapture){
     val px=maxOf(4,b.width()/8); val py=maxOf(4,b.height()/4)
